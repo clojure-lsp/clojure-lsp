@@ -143,7 +143,8 @@
 
   (publish-workspace-edit [_this edit]
     (jsonrpc.server/discarding-stdout
-      (when-let [conformed (conform-or-log ::coercer/workspace-edit-params {:edit edit})]
+      (when-let [conformed (and (shared/client-applies-edits? @db*)
+                                (conform-or-log ::coercer/workspace-edit-params {:edit edit}))]
         (let [request (jsonrpc.server/send-request server "workspace/applyEdit" conformed)
               response (jsonrpc.server/deref-or-cancel request 10e3 ::timeout)]
           (if (= ::timeout response)

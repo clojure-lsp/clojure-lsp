@@ -623,3 +623,10 @@
                                              :range {:end {:character 10, :line 13}, :start {:character 0, :line 13}}}]
                                     :text-document {:uri (h/file-uri "file:///b.clj")
                                                     :version 3}}] (h/db))))))
+
+(deftest client-applies-edits?-test
+  (testing "a client that omits the capability is still sent edits"
+    (is (shared/client-applies-edits? {}))
+    (is (shared/client-applies-edits? {:client-capabilities {:workspace {:workspace-edit {:document-changes true}}}})))
+  (is (shared/client-applies-edits? {:client-capabilities {:workspace {:apply-edit true}}}))
+  (is (not (shared/client-applies-edits? {:client-capabilities {:workspace {:apply-edit false}}}))))

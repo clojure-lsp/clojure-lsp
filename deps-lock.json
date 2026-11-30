@@ -267,16 +267,16 @@
       "hash": "sha256-KizCFbZGnpZ8TgK78NZZLyV2htN9BJ27Ifp32SZ7qfQ="
     },
     {
-      "mvn-path": "clj-kondo/clj-kondo/2026.10.27-SNAPSHOT/clj-kondo-2026.10.27-20261127.194527-9.jar",
+      "mvn-path": "clj-kondo/clj-kondo/2026.10.27-SNAPSHOT/clj-kondo-2026.10.27-20261130.140811-10.jar",
       "snapshot": "clj-kondo-2026.10.27-SNAPSHOT.jar",
       "mvn-repo": "https://repo.clojars.org/",
-      "hash": "sha256-6S6PC9IS17+mbxmMqcBkL7LvlXS7Ul/PsdythQjwGng="
+      "hash": "sha256-XIwLb57On46DqoPcKwb0QBybxBl4mh+kjxdZQiLfbBA="
     },
     {
-      "mvn-path": "clj-kondo/clj-kondo/2026.10.27-SNAPSHOT/clj-kondo-2026.10.27-20261127.194527-9.pom",
+      "mvn-path": "clj-kondo/clj-kondo/2026.10.27-SNAPSHOT/clj-kondo-2026.10.27-20261130.140811-10.pom",
       "snapshot": "clj-kondo-2026.10.27-SNAPSHOT.pom",
       "mvn-repo": "https://repo.clojars.org/",
-      "hash": "sha256-kpiva6GXZ5N9G5ra8mP0n+99KmhC4gBCwqyvKGhmqg0="
+      "hash": "sha256-lsB5Qu3v8puQmaf4rhBQrWSAHAbXl4wb2eB7JyefJe0="
     },
     {
       "mvn-path": "clj-zip-meta/clj-zip-meta/0.1.3/clj-zip-meta-0.1.3.jar",

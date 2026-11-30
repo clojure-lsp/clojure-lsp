@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Bump clj-kondo to `2026.10.27-20261130.150331-12`.
+- Fix `inline-symbol` failing with an internal error on a symbol bound by destructuring, like `x` in `(let [[x xs] (range 5)] ...)`; the code action is no longer offered for it. #1764
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.
 - Fix `move-form` removing the source namespace require from files that still use other vars of it through its alias. #1444

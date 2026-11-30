@@ -1,12 +1,15 @@
 (ns clojure-lsp.handlers-test
   (:require
+   [babashka.fs :as fs]
    [clojure-lsp.feature.clean-ns :as f.clean-ns]
    [clojure-lsp.feature.file-management :as f.file-management]
    [clojure-lsp.handlers :as handlers]
    [clojure-lsp.kondo :as lsp.kondo]
+   [clojure-lsp.shared :as shared]
    [clojure-lsp.test-helper.internal :as h]
    [clojure.core.async :as async]
    [clojure.test :refer [deftest is testing]]
+   [medley.core :as medley]
    [rewrite-clj.zip :as z]))
 
 (def dummy-empty-file "")
@@ -426,3 +429,68 @@
                  (get (h/file-uri (str project-uri "/src/models/my_model.clj")))
                  first
                  :new-text))))))
+
+(defn- pull-diagnostics [uri]
+  (handlers/document-diagnostic (h/components) {:text-document {:uri uri}}))
+
+(defn- change-then-pull-diagnostics
+  "Replaces the text of the document and requests its diagnostics before the
+  change is analyzed. Returns the report, which must not be available until the
+  analysis has run."
+  [uri text version]
+  (handlers/did-change (h/components) {:text-document {:uri uri :version version}
+                                       :content-changes [{:text text}]})
+  (let [report* (future (pull-diagnostics uri))]
+    (is (= ::pending (deref report* 300 ::pending))
+        "the report is held back while the change is not analyzed")
+    (f.file-management/analyze-changes (h/take-or-timeout (:current-changes-chan (h/components)) 500)
+                                       (h/components))
+    (deref report* 5000 ::timed-out)))
+
+(deftest document-diagnostic
+  (let [code-without-findings (h/code "(ns a)"
+                                      "(defn- f [x] x)"
+                                      "(f 1)")
+        code-with-finding (h/code "(ns a)"
+                                  "(defn- f [x] x)"
+                                  "(f 1 2)")]
+    (h/load-code code-without-findings)
+    (testing "a document without findings gets an empty full report"
+      (is (= {:kind "full" :items []}
+             (pull-diagnostics h/default-uri))))
+    (testing "the first change after open is analyzed before the report is built"
+      (let [report (change-then-pull-diagnostics h/default-uri code-with-finding 1)]
+        (is (= "full" (:kind report)))
+        (is (= ["invalid-arity"] (map :code (:items report))))))
+    (testing "a later change that removes the finding is analyzed before the report is built"
+      (is (= {:kind "full" :items []}
+             (change-then-pull-diagnostics h/default-uri code-without-findings 2))))))
+
+(deftest document-diagnostic-of-deleted-file
+  (let [project-dir (fs/canonicalize (fs/create-temp-dir {:prefix "clojure-lsp-pull-diagnostics"}))
+        src-dir (fs/create-dirs (fs/path project-dir "src"))
+        a-file (fs/file src-dir "a.clj")]
+    (try
+      (swap! (h/db*) medley/deep-merge {:project-root-uri (shared/filename->uri (str project-dir) (h/db))
+                                        :settings {:source-paths #{(str src-dir)}}})
+      (let [a-uri (shared/filename->uri (str a-file) (h/db))
+            custom-diagnostic {:range (h/->range [1 1] [1 2])
+                               :message "from a custom linter"
+                               :code "custom/some-linter"
+                               :severity 2
+                               :source "custom"}
+            pulled-codes #(set (map :code (:items (pull-diagnostics a-uri))))]
+        (spit a-file (h/code "(ns a)"
+                             "(defn foo [] 1)"
+                             "(inc)"))
+        (f.file-management/analyze-watched-files! [{:uri a-uri :type :created}] (h/components))
+        (swap! (h/db*) assoc-in [:diagnostics :custom a-uri] [custom-diagnostic])
+        (is (= #{"invalid-arity" "clojure-lsp/unused-public-var" "custom/some-linter"}
+               (pulled-codes))
+            "the file has findings from clj-kondo, the built-in linters and a custom linter")
+        (fs/delete a-file)
+        (f.file-management/analyze-watched-files! [{:uri a-uri :type :deleted}] (h/components))
+        (is (= {:kind "full" :items []}
+               (pull-diagnostics a-uri))))
+      (finally
+        (fs/delete-tree project-dir)))))

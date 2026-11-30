@@ -60,3 +60,15 @@
 
 (s/def ::project-tree-params (s/nilable :project-tree/leaf))
 (s/def ::project-tree-response :project-tree/branch)
+
+(s/def :document-diagnostic-report/kind #{"full"})
+(s/def :document-diagnostic-report/items ::coercer/diagnostics)
+
+(s/def ::document-diagnostic-report
+  (s/keys :req-un [:document-diagnostic-report/kind
+                   :document-diagnostic-report/items]))
+
+(s/def ::document-diagnostic-report-or-error
+  (s/and (s/or :error ::coercer/response-error
+               :report ::document-diagnostic-report)
+         (s/conformer second)))

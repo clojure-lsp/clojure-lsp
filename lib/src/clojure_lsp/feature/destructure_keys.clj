@@ -3,6 +3,7 @@
    [clojure-lsp.queries :as q]
    [clojure-lsp.refactor.edit :as edit]
    [clojure-lsp.shared :refer [fast=]]
+   [clojure.string :as string]
    [medley.core :as medley]
    [rewrite-clj.node :as n]
    [rewrite-clj.zip :as z]))
@@ -80,11 +81,33 @@
                         (let [v (get prior-destructuring k)
                               v' (get new-destructuring k)]
                           (if (keyword? k)
-                            ;; {:keys [a]}, {:keys [b]}
-                            (vec (concat v v'))
+                            ;; {:keys [a]}, {:keys [a b]}
+                            (vec (distinct (concat v v')))
                             ;; {a :a}
                             v))))
                (array-map))))
+
+(defn ^:private bound-names
+  "The names of the locals that `destructuring` binds, like `a`, `b`, `c` and
+  `m` for `{:keys [a x/b], c :c, :as m}`."
+  [destructuring]
+  (mapcat (fn [[k v]]
+            (cond
+              (and (keyword? k) (contains? #{"keys" "syms" "strs"} (name k)))
+              (map #(name (if (n/node? %) (:k %) %)) v)
+
+              (= :as k)
+              [(name v)]
+
+              (symbol? k)
+              [(name k)]))
+          destructuring))
+
+(defn ^:private repeated-names [destructuring]
+  (->> (bound-names destructuring)
+       frequencies
+       (keep (fn [[local-name n]] (when (< 1 n) local-name)))
+       sort))
 
 (defn destructure-keys [zloc uri db]
   (when-let [{:keys [def-elem top-zloc def-zloc]} (local-to-destructure zloc uri db)]
@@ -106,13 +129,20 @@
               destructuring (merge-destructuring prior-destructuring new-destructuring)
               destructuring (cond-> destructuring
                               (not-every? :destructure? usage-data)
-                              (assoc :as (symbol (:name def-elem))))]
-          (into [{:range (meta (z/node (if (seq prior-destructuring)
-                                         (z/up def-zloc)
-                                         def-zloc)))
-                  :loc (z/of-node (n/coerce destructuring))}]
-                (keep (fn [{:keys [local-usage replacing-loc]}]
-                        (when replacing-loc
-                          {:range (meta (z/node replacing-loc))
-                           :loc   (z/of-node local-usage)}))
-                      usage-data)))))))
+                              (assoc :as (symbol (:name def-elem))))
+              repeated (repeated-names destructuring)]
+          (if (seq repeated)
+            ;; Binding a name twice would make one local shadow the other,
+            ;; like `a` for `(:a m)` and `(:x/a m)`.
+            {:error {:message (str "Can't destructure keys, more than one local would be named: "
+                                   (string/join ", " repeated))
+                     :code :invalid-params}}
+            (into [{:range (meta (z/node (if (seq prior-destructuring)
+                                           (z/up def-zloc)
+                                           def-zloc)))
+                    :loc (z/of-node (n/coerce destructuring))}]
+                  (keep (fn [{:keys [local-usage replacing-loc]}]
+                          (when replacing-loc
+                            {:range (meta (z/node replacing-loc))
+                             :loc   (z/of-node local-usage)}))
+                        usage-data))))))))

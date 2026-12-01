@@ -98,8 +98,35 @@
   (testing "when local is destructured by name"
     (assert-destructures (h/code "(let [{{:keys [x]} :a} loc] (+ x))")
                          (h/code "(let [{a :a} loc] (+ (:x |a)))")))
+  (testing "when the key is already destructured"
+    (assert-destructures (h/code "(let [{:keys [a]} loc] (+ a a))")
+                         (h/code "(let [{:keys [a] :as x} loc] (+ a (:a |x)))")))
   (testing "when exotic keys are present"
     (assert-destructures (h/code "(let [{:nsed/keys [a b], :keys [c]} loc] (+ a b c))")
                          (h/code "(let [{:nsed/keys [a b] :as x} loc] (+ a b (:c |x)))"))
     (assert-destructures (h/code "(let [{a :a, b :b, :keys [c]} loc] (+ a b c))")
                          (h/code "(let [{a :a b :b :as x} loc] (+ a b (:c |x)))"))))
+
+(defmacro ^:private assert-refuses [message original-code]
+  `(let [original# ~original-code
+         zloc# (h/load-code-and-zloc original#)]
+     (is (= {:error {:message ~message
+                     :code :invalid-params}}
+            (destructure-zloc zloc#))
+         original#)))
+
+(deftest should-not-bind-a-name-twice
+  (testing "keys with the same name"
+    (assert-refuses "Can't destructure keys, more than one local would be named: a"
+                    (h/code "(defn foo [|bar] (str (:a bar) (:x/a bar)))"))
+    (assert-refuses "Can't destructure keys, more than one local would be named: a"
+                    (h/code "(let [|loc' loc] (+ (:a loc') ('x/a loc')))")))
+  (testing "a key with the same name as a prior binding"
+    (assert-refuses "Can't destructure keys, more than one local would be named: a"
+                    (h/code "(let [{:keys [a] :as x} loc] (+ a (:x/a |x)))")))
+  (testing "a key with the same name as the :as local"
+    (assert-refuses "Can't destructure keys, more than one local would be named: loc'"
+                    (h/code "(let [|loc' loc] (+ (:loc' loc') (tangent loc')))")))
+  (testing "the same key used twice is fine"
+    (assert-destructures (h/code "(let [{:keys [x/a]} loc] (+ a a))")
+                         (h/code "(let [|loc' loc] (+ (:x/a loc') (:x/a loc')))"))))

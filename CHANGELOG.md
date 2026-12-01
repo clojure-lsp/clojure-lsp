@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix `destructure-keys` binding two keys to the same local, like `a` for `(:a m)` and `(:x/a m)`, which made one shadow the other: the command now returns an error naming the local. It also no longer repeats a key that is already destructured. #1554
 - Bump clj-kondo to `2026.10.27-20261130.150331-12`.
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.

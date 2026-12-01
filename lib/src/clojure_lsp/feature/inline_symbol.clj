@@ -14,6 +14,18 @@
   (let [{:keys [row col]} (meta (z/node loc))]
     [row col]))
 
+(defn ^:private let-binding-name?
+  "Whether `zloc` is a name bound directly in a let's binding vector, as `foo` in
+  `(let [foo 1] ...)`, rather than by destructuring, as `x` in
+  `(let [[x xs] (range 5)] ...)`."
+  [zloc]
+  (let [bindings-loc (z/up zloc)
+        let-loc (some-> bindings-loc z/up)]
+    (and (= :vector (some-> bindings-loc z/tag))
+         (= :list (some-> let-loc z/tag))
+         (identical? (z/node bindings-loc)
+                     (some-> let-loc z/down z/right z/node)))))
+
 (defn ^:private inline-data [uri row col db]
   (let [{:keys [uri bucket name-row name-col] :as definition} (q/find-definition-from-cursor db uri row col)]
     (when (or (identical? :locals bucket)
@@ -21,10 +33,11 @@
       (when-let [zloc (some-> (parser/safe-zloc-of-file db uri)
                               (parser/to-pos name-row name-col))]
         (when-let [op (some-> zloc edit/find-op z/sexpr #{'let 'def})]
-          {:def-elem definition
-           :def-zloc zloc
-           :def-uri uri
-           :def-op op})))))
+          (when (or (= 'def op) (let-binding-name? zloc))
+            {:def-elem definition
+             :def-zloc zloc
+             :def-uri uri
+             :def-op op}))))))
 
 (defn ^:private merge-edits [start edits]
   (apply merge-with into start edits))

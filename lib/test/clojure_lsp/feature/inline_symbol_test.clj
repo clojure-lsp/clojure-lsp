@@ -96,6 +96,18 @@
     (is (= {(h/file-uri "file:///a.clj") "(try (dec 1) (inc 1))"}
            (inline-symbol (h/file-uri "file:///a.clj") "(try (let [|something 1] (dec something) (inc something)))")))))
 
+(deftest inline-destructured-let-binding
+  (testing "a symbol bound by destructuring is neither offered nor inlined"
+    (doseq [code ["(let [[x xs] (range 5)] (inc |x))"
+                  "(let [[|x xs] (range 5)] (inc x))"
+                  "(let [{:keys [x]} {:x 1}] (inc |x))"
+                  "(let [{x :x} {:x 1}] (inc |x))"]]
+      (testing code
+        (let [uri (h/file-uri "file:///a.clj")
+              [[row col]] (h/load-code-and-locs code uri)]
+          (is (false? (f.inline-symbol/inline-symbol? uri row col (h/db))))
+          (is (= {} (inline-symbol uri code))))))))
+
 (deftest inline-two-binding-let
   ;; TODO: remove the extra space?
   (is (= {(h/file-uri "file:///a.clj") "(let [ other 2] 1 other 1)"}

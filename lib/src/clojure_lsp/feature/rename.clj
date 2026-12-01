@@ -218,7 +218,8 @@
     (mapv (partial rename-local replacement db) references)
 
     (and (identical? :var-definitions (:bucket definition))
-         (some '#{clojure.core/defrecord cljs.core/defrecord}
+         (some '#{clojure.core/defrecord cljs.core/defrecord
+                  clojure.core/deftype cljs.core/deftype}
                (q/defined-bys definition)))
     (->> references
          (remove #(and (identical? :var-definitions (:bucket %))

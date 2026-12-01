@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix `rename` of a `deftype` producing overlapping edits that garble the code, like `(deftypFooBarBazBaz [foo bar])`; it now renames the type, its usages and its `->` constructor. #1721
 - Bump clj-kondo to `2026.10.27-20261130.150331-12`.
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.

@@ -274,6 +274,23 @@
               (h/file-uri "file:///b.clj") [{:new-text "Bar" :range (h/->range usage-start-pos usage-end-pos)}]}
              result)))))
 
+(deftest rename-deftype
+  (h/reset-components!)
+  (let [[def-start-pos def-end-pos
+         use1-start-pos use1-end-pos
+         use2-start-pos use2-end-pos
+         use3-start-pos use3-end-pos] (h/load-code-and-locs (h/code "(deftype |FooBar| [foo bar])"
+                                                                    "(|FooBar|. 1 2)"
+                                                                    "(|->FooBar| 1 2)"
+                                                                    "(instance? |FooBar| 1)"))
+        [start-row start-col] def-start-pos
+        result (:changes (f.rename/rename-from-position h/default-uri "FooBarBaz" start-row start-col (h/db)))]
+    (is (= {h/default-uri [{:new-text "FooBarBaz" :range (h/->range def-start-pos def-end-pos)}
+                           {:new-text "FooBarBaz" :range (h/->range use1-start-pos use1-end-pos)}
+                           {:new-text "->FooBarBaz" :range (h/->range use2-start-pos use2-end-pos)}
+                           {:new-text "FooBarBaz" :range (h/->range use3-start-pos use3-end-pos)}]}
+           result))))
+
 (deftest rename-alias-from-usages
   (h/reset-components!)
   (let [[def-start-pos def-end-pos] (h/load-code-and-locs (h/code "(ns some.ns)"

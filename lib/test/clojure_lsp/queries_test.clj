@@ -56,6 +56,35 @@
     (h/load-code-and-locs "(ns foo.bar)" (h/file-uri "jar:file:///some.jar!/some-file.clj"))
     (is (= 1 (count (q/external-analysis (h/db)))))))
 
+(deftest edn-analysis-and-narrowed-db-test
+  (testing "edn-analysis tracks internal and external edn files and respects narrowed analysis"
+    (h/reset-components!)
+    (let [int-clj (h/file-uri "file:///a.clj")
+          int-edn (h/file-uri "file:///config.edn")
+          ext-clj (h/file-uri "zipfile:///some.jar::ext.clj")
+          ext-edn (h/file-uri "zipfile:///some.jar::ext.edn")]
+      (h/load-code-and-locs "(ns a)" int-clj)
+      (h/load-code-and-locs "{:a 1}" int-edn)
+      (h/load-code-and-locs "(ns ext)" ext-clj)
+      (h/load-code-and-locs "{:b 2}" ext-edn)
+      (let [db (h/db)]
+        (is (= #{int-clj int-edn} (:internal-uris db)))
+        (is (= #{int-edn ext-edn} (:edn-uris db)))
+        (is (= #{int-edn ext-edn} (set (keys (q/edn-analysis db)))))
+        (is (= #{int-edn} (set (keys (q/edn-analysis (q/db-with-internal-analysis db))))))
+        (is (= #{int-clj} (set (keys (q/internal-analysis (update db :analysis dissoc int-edn))))))
+        (is (= #{ext-clj} (set (keys (q/external-analysis (q/db-with-uris-analysis db [int-clj ext-clj])))))))))
+  (testing "falls back when :internal-uris or :edn-uris keys are absent"
+    (let [db {:analysis {"file:///a.clj" {:var-definitions []}
+                         "file:///a.edn" {:symbols []}
+                         "zipfile:///dep.jar::b.clj" {:var-definitions []}}
+              :documents {"file:///a.clj" {:internal? true}
+                          "file:///a.edn" {:internal? true}
+                          "zipfile:///dep.jar::b.clj" {:internal? false}}}]
+      (is (= #{"file:///a.clj" "file:///a.edn"} (set (keys (q/internal-analysis db)))))
+      (is (= #{"zipfile:///dep.jar::b.clj"} (set (keys (q/external-analysis db)))))
+      (is (= #{"file:///a.edn"} (set (keys (q/edn-analysis db))))))))
+
 (deftest ns-analysis
   (h/load-code-and-locs "(ns foo.bar)" (h/file-uri "file:///a.clj"))
   (h/load-code-and-locs "(ns foo.bar)" (h/file-uri "file:///b.clj"))

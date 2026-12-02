@@ -10,6 +10,7 @@
    [clojure-lsp.feature.diagnostics.custom :as f.diagnostics.custom]
    [clojure-lsp.feature.rename :as f.rename]
    [clojure-lsp.kondo :as lsp.kondo]
+   [clojure-lsp.parser :as parser]
    [clojure-lsp.producer :as producer]
    [clojure-lsp.queries :as q]
    [clojure-lsp.settings :as settings]
@@ -32,7 +33,8 @@
         (shared/client-changes changes db)))))
 
 (defn load-document! [uri text db*]
-  (swap! db* update-in [:documents uri] assoc :v 0 :text text :saved-on-disk false))
+  (swap! db* update-in [:documents uri] assoc :v 0 :text text :saved-on-disk false)
+  (parser/evict-zloc-cache! uri))
 
 (defn did-open [uri text {:keys [db* producer edits-chan] :as components} allow-create-ns]
   (load-document! uri text db*)
@@ -297,6 +299,7 @@
     (swap! db* (fn [state-db] (-> state-db
                                   (assoc-in [:documents uri :v] version)
                                   (assoc-in [:documents uri :text] final-text))))
+    (parser/evict-zloc-cache! uri)
     (async/>!! current-changes-chan {:uri uri
                                      :text final-text
                                      :version version})))
@@ -310,6 +313,7 @@
 
 (defn ^:private files-deleted [old-db {:keys [db*] :as components} uris]
   (swap! db* #(reduce db-without-uri % uris))
+  (run! parser/evict-zloc-cache! uris)
   (f.diagnostic/publish-empty-diagnostics! uris components)
   (into [] (keep #(notify-references % @db* old-db components)) uris))
 
@@ -326,7 +330,8 @@
     (doseq [uri uris]
       (when (get-in @db* [:documents uri :v])
         (when-let [text (shared/slurp-uri uri)]
-          (swap! db* assoc-in [:documents uri :text] text))))
+          (swap! db* assoc-in [:documents uri :text] text)
+          (parser/evict-zloc-cache! uri))))
     (into [] (keep #(notify-references % old-db @db* components)) uris)))
 
 (defn analyze-watched-files! [changes {:keys [db*] :as components}]
@@ -373,6 +378,7 @@
       (async/>!! watched-files-chan {:uri analyzable-uri :type type}))))
 
 (defn did-close [uri {:keys [db*] :as components}]
+  (parser/evict-zloc-cache! uri)
   (let [db @db*
         filename (shared/uri->filename uri)
         source-paths (settings/get db [:source-paths])

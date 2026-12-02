@@ -26,9 +26,9 @@
                                           new-tree))))
         (recur (z/up* cur-zloc) new-tree)))))
 
-(defn selection-ranges [uri positions components]
+(defn selection-ranges [uri positions {:keys [db*] :as components}]
   (let [[row col] (first positions)
-        zloc (some-> (f.file-management/force-get-document-text uri components)
-                     parser/safe-zloc-of-string
-                     (parser/to-pos row col))]
+        zloc (when (f.file-management/force-get-document-text uri components)
+               (some-> (parser/safe-zloc-of-file @db* uri)
+                       (parser/to-pos row col)))]
     [(zloc->selection-range zloc)]))

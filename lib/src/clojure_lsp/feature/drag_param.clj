@@ -67,9 +67,9 @@
             edits-by-uri (->> var-usages
                               (group-by :uri)
                               (medley/map-kv (fn [uri var-usages]
-                                               (when-let [usage-text (f.file-management/force-get-document-text uri components)]
+                                               (when (f.file-management/force-get-document-text uri components)
                                                  (let [db @db*
-                                                       root-zloc (parser/safe-zloc-of-string usage-text)
+                                                       root-zloc (parser/safe-zloc-of-file db uri)
                                                        usage-edits (map #(usage-edit root-zloc clause-idx uri db dir %1)
                                                                         var-usages)
                                                        skipped-any? (some :skipped? usage-edits)

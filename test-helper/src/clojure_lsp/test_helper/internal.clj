@@ -103,7 +103,9 @@
   ([] (published-diagnostics (components)))
   ([components] (some-> components :producer :diagnostics* deref)))
 
-(defn reset-components! [] (reset! components* (make-components)))
+(defn reset-components! []
+  (parser/clear-zloc-cache!)
+  (reset! components* (make-components)))
 (defn reset-components-before-test []
   (use-fixtures :each (fn [f] (reset-components!) (f))))
 

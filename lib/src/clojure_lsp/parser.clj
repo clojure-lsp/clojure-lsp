@@ -6,7 +6,9 @@
    [clojure.string :as string]
    [rewrite-clj.node :as n]
    [rewrite-clj.parser :as p]
-   [rewrite-clj.zip :as z]))
+   [rewrite-clj.zip :as z])
+  (:import
+   [java.util LinkedHashMap]))
 
 (set! *warn-on-reflection* true)
 
@@ -106,9 +108,52 @@
     (catch Exception _e
       (logger/warn "It was not possible to parse text. Probably not valid clojure code."))))
 
+(def ^:private zloc-cache-max-entries 64)
+
+(def ^:private ^LinkedHashMap zloc-cache
+  (proxy [LinkedHashMap] [16 (float 0.75) true]
+    (removeEldestEntry [_eldest]
+      (> (.size ^LinkedHashMap this) zloc-cache-max-entries))))
+
+(defn evict-zloc-cache! [uri]
+  (locking zloc-cache
+    (.remove zloc-cache uri))
+  nil)
+
+(defn clear-zloc-cache! []
+  (locking zloc-cache
+    (.clear zloc-cache))
+  nil)
+
+(defn ^:private cached-zloc-of-document [uri {:keys [v text]}]
+  (let [entry (locking zloc-cache
+                (.get zloc-cache uri))]
+    (if (and entry
+             (= v (:v entry))
+             (identical? text (:text entry)))
+      (if-let [error (:error entry)]
+        (throw error)
+        (:zloc entry))
+      (let [result (try
+                     {:v v :text text :zloc (zloc-of-string text)}
+                     (catch Exception e
+                       {:v v :text text :error e}))]
+        (locking zloc-cache
+          (let [existing (.get zloc-cache uri)]
+            (when (or (nil? existing)
+                      (not (number? v))
+                      (not (number? (:v existing)))
+                      (>= v (:v existing)))
+              (.put zloc-cache uri result))))
+        (if-let [error (:error result)]
+          (throw error)
+          (:zloc result))))))
+
 (defn zloc-of-file [db uri]
-  (zloc-of-string (or (get-in db [:documents uri :text])
-                      (shared/slurp-uri uri))))
+  (let [document (get-in db [:documents uri])]
+    (if (:text document)
+      (cached-zloc-of-document uri document)
+      (zloc-of-string (shared/slurp-uri uri)))))
 
 (defn safe-zloc-of-file [db uri]
   (try

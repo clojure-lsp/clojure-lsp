@@ -243,9 +243,9 @@
   ([uri row col {:keys [db*] :as components} docs-config]
    (let [db @db*
          cursor-element (q/find-element-under-cursor db uri row col)
-         cursor-loc (some-> (f.file-management/force-get-document-text uri components)
-                            parser/safe-zloc-of-string
-                            (parser/to-pos row col))
+         cursor-loc (when (f.file-management/force-get-document-text uri components)
+                      (some-> (parser/safe-zloc-of-file @db* uri)
+                              (parser/to-pos row col)))
          func-position (some-> cursor-loc
                                edit/find-function-usage-name-loc
                                z/node

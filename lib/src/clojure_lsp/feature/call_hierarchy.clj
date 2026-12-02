@@ -10,9 +10,9 @@
 
 (set! *warn-on-reflection* true)
 
-(defn ^:private safe-zloc-of-forced-uri [components uri]
-  (some-> (f.file-management/force-get-document-text uri components)
-          (parser/safe-zloc-of-string)))
+(defn ^:private safe-zloc-of-forced-uri [{:keys [db*] :as components} uri]
+  (when (f.file-management/force-get-document-text uri components)
+    (parser/safe-zloc-of-file @db* uri)))
 
 (defn ^:private element-by-uri->call-hierarchy-item
   [{:keys [uri parent-element usage-element]}]

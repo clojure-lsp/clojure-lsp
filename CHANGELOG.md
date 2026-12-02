@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cache parsed rewrite-clj zlocs per open document version to avoid reparsing files on every interactive request (completion, code actions, hover, signature help, semantic tokens, built-in lint ignores). #2319
 - Bump clj-kondo to `2026.12.02-20261203.233234-3`.
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.

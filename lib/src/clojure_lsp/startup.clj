@@ -4,6 +4,7 @@
    [clojure-lsp.clj-depend :as lsp.depend]
    [clojure-lsp.config :as config]
    [clojure-lsp.db :as db]
+   [clojure-lsp.dep-graph :as dep-graph]
    [clojure-lsp.feature.diagnostics.built-in :as f.diagnostics.built-in]
    [clojure-lsp.feature.diagnostics.custom :as f.diagnostics.custom]
    [clojure-lsp.kondo :as lsp.kondo]
@@ -241,10 +242,24 @@
                          (if-let [cached-dep-graph (:dep-graph db-cache)]
                            ;; The cache already has the dep-graph and documents built from
                            ;; this analysis, reuse them instead of replaying refresh-analysis.
-                           (-> state-db
-                               (update :analysis merge analysis)
-                               (assoc :dep-graph cached-dep-graph)
-                               (update :documents merge (:documents db-cache)))
+                           (let [merged-analysis (merge (:analysis state-db) analysis)
+                                 merged-docs (merge (:documents state-db) (:documents db-cache))
+                                 internal-uris (if-let [cached-internal (:internal-uris db-cache)]
+                                                 (into (or (:internal-uris state-db) #{}) cached-internal)
+                                                 (into (or (:internal-uris state-db) #{})
+                                                       (comp dep-graph/internal-xf (map key))
+                                                       merged-docs))
+                                 edn-uris (if-let [cached-edn (:edn-uris db-cache)]
+                                            (into (or (:edn-uris state-db) #{}) cached-edn)
+                                            (into (or (:edn-uris state-db) #{})
+                                                  (filter #(string/ends-with? % ".edn"))
+                                                  (keys merged-analysis)))]
+                             (assoc state-db
+                                    :analysis merged-analysis
+                                    :dep-graph cached-dep-graph
+                                    :documents merged-docs
+                                    :internal-uris internal-uris
+                                    :edn-uris edn-uris))
                            (lsp.kondo/db-with-analysis state-db {:analysis analysis
                                                                  :external? true}))))))))))
 
@@ -280,7 +295,9 @@
                       :analysis-checksums
                       :source-paths-checksums
                       :dep-graph
-                      :documents])
+                      :documents
+                      :internal-uris
+                      :edn-uris])
         (merge {:stubs-generation-namespaces (->> db :settings :stubs :generation :namespaces (map str) set)
                 :version db/version
                 :project-root (str (shared/uri->path (:project-root-uri db)))
@@ -365,6 +382,8 @@
                    :kondo-config-hash kondo-config-hash
                    :analysis-checksums (if dependency-scheme-changed? nil (:analysis-checksums @db*))
                    :analysis (if dependency-scheme-changed? nil (:analysis @db*))
+                   :internal-uris (if dependency-scheme-changed? #{} (:internal-uris @db*))
+                   :edn-uris (if dependency-scheme-changed? #{} (:edn-uris @db*))
                    :dependency-scheme dependency-scheme
                    :classpath classpath
                    :settings (update settings :source-paths (partial source-paths/process-source-paths settings root-path classpath)))

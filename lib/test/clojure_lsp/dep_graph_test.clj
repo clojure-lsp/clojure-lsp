@@ -261,6 +261,19 @@
       (is (= #{(h/file-uri "file:///aaa.clj") (h/file-uri "zipfile:///some.jar::aaa.clj")} (dep-graph/ns-uris db 'aaa)))
       (is (= [(h/file-uri "file:///aaa.clj")] (dep-graph/ns-internal-uris db 'aaa)))
       (is (= [(h/file-uri "file:///aaa.clj")] (dep-graph/internal-uris db)))))
+  (testing "maintains :internal-uris and :edn-uris on add and remove-doc"
+    (h/reset-components!)
+    (let [clj-uri (h/file-uri "file:///aaa.clj")
+          edn-uri (h/file-uri "file:///deps.edn")
+          ext-uri (h/file-uri "jar:file:///some.jar!/bbb.clj")]
+      (h/load-code-and-locs "(ns aaa)" clj-uri)
+      (h/load-code-and-locs "{:deps {}}" edn-uri)
+      (h/load-code-and-locs "(ns bbb)" ext-uri)
+      (is (= #{clj-uri edn-uri} (:internal-uris (h/db))))
+      (is (= #{edn-uri} (:edn-uris (h/db))))
+      (let [after-remove (dep-graph/remove-doc (h/db) edn-uri)]
+        (is (= #{clj-uri} (:internal-uris after-remove)))
+        (is (= #{} (:edn-uris after-remove))))))
   (testing "file with multiple namespaces"
     (h/reset-components!)
     (load-code (h/file-path "/aaa.clj")

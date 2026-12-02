@@ -2,7 +2,8 @@
   (:refer-clojure :exclude [ns-aliases])
   (:require
    [clojure-lsp.shared :as shared :refer [fast=]]
-   [clojure.set :as set]))
+   [clojure.set :as set]
+   [clojure.string :as string]))
 
 ;;;; Syntax
 
@@ -175,7 +176,9 @@
 (def ^:private s-disj (fnil disj #{}))
 
 (defn uri-internal? [db uri]
-  (get-in db [:documents uri :internal?]))
+  (if-let [internal-uris (:internal-uris db)]
+    (contains? internal-uris uri)
+    (get-in db [:documents uri :internal?])))
 
 (defn ^:private update-usage [db f {:keys [from name alias uri lang]}]
   (let [doc (get-in db [:documents uri])
@@ -260,7 +263,21 @@
              :langs (shared/uri->available-langs uri)))
 
 (defn ^:private ensure-docs [db uris internal?]
-  (reduce #(ensure-doc %1 %2 internal?) db uris))
+  (let [db (reduce #(ensure-doc %1 %2 internal?) db uris)]
+    (if (seq uris)
+      (let [current-internal (or (:internal-uris db) #{})
+            internal-uris (if internal?
+                            (into current-internal uris)
+                            (if (seq current-internal)
+                              (reduce disj current-internal uris)
+                              current-internal))
+            edn-uris (into (or (:edn-uris db) #{})
+                           (filter #(string/ends-with? % ".edn"))
+                           uris)]
+        (assoc db
+               :internal-uris internal-uris
+               :edn-uris edn-uris))
+      db)))
 
 (defn ^:private ns-definitions-and-usages [analysis]
   (let [{:keys [defs usages]}
@@ -291,10 +308,13 @@
           (add-usages new-usages)))))
 
 (defn remove-doc [db uri]
-  (refresh-analysis db
-                    (select-keys (:analysis db) [uri])
-                    {}
-                    (uri-internal? db uri)))
+  (let [db (refresh-analysis db
+                             (select-keys (:analysis db) [uri])
+                             {}
+                             (uri-internal? db uri))]
+    (cond-> db
+      (contains? db :internal-uris) (update :internal-uris s-disj uri)
+      (contains? db :edn-uris) (update :edn-uris s-disj uri))))
 
 ;;;; File filtering
 
@@ -341,10 +361,12 @@
          (map #(ns-and-dependents-uris db %)
               namespaces)))
 
-(defn internal-uris [{:keys [documents]}]
-  (into []
-        (comp internal-xf (map key))
-        documents))
+(defn internal-uris [{:keys [documents internal-uris]}]
+  (if internal-uris
+    (vec internal-uris)
+    (into []
+          (comp internal-xf (map key))
+          documents)))
 
 ;; Namespace/alias filtering
 

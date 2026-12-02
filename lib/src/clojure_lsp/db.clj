@@ -15,6 +15,8 @@
 
 (def initial-db {:documents {}
                  :dep-graph {}
+                 :internal-uris #{}
+                 :edn-uris #{}
                  :diagnostics {:clj-kondo nil
                                :clj-depend nil
                                :built-in nil

@@ -20,14 +20,16 @@
 ;;;; Filter analysis, using dep-graph
 
 (defn ^:private select-analysis-keys [analysis uris]
-  (if (<= (count uris) (count analysis))
+  (if (and (not (instance? clojure.lang.PersistentArrayMap analysis))
+           (<= (count uris) (count analysis)))
     (select-keys analysis uris)
     (medley/filter-keys #(contains? uris %) analysis)))
 
 (defn external-analysis [{:keys [analysis internal-uris] :as db}]
   (if internal-uris
     (if (seq analysis)
-      (if (and (<= (count internal-uris) (count analysis))
+      (if (and (not (instance? clojure.lang.PersistentArrayMap analysis))
+               (<= (count internal-uris) (count analysis))
                (instance? clojure.lang.IEditableCollection analysis))
         (persistent! (reduce dissoc! (transient analysis) internal-uris))
         (medley/remove-keys #(contains? internal-uris %) analysis))

@@ -83,7 +83,20 @@
                           "zipfile:///dep.jar::b.clj" {:internal? false}}}]
       (is (= #{"file:///a.clj" "file:///a.edn"} (set (keys (q/internal-analysis db)))))
       (is (= #{"zipfile:///dep.jar::b.clj"} (set (keys (q/external-analysis db)))))
-      (is (= #{"file:///a.edn"} (set (keys (q/edn-analysis db))))))))
+      (is (= #{"file:///a.edn"} (set (keys (q/edn-analysis db)))))))
+  (testing "preserves entry order for small array-map analysis regardless of URI hash order"
+    (let [win-a "file:///C:/a.clj"
+          win-b "file:///C:/b.clj"
+          ext-c "zipfile:///C:/dep.jar::c.clj"
+          ext-d "zipfile:///C:/dep.jar::d.clj"
+          db {:analysis {win-a {:var-definitions []}
+                         win-b {:var-definitions []}
+                         ext-c {:var-definitions []}
+                         ext-d {:var-definitions []}}
+              :internal-uris #{win-a win-b}
+              :edn-uris #{}}]
+      (is (= [win-a win-b] (vec (keys (q/internal-analysis db)))))
+      (is (= [ext-c ext-d] (vec (keys (q/external-analysis db))))))))
 
 (deftest ns-analysis
   (h/load-code-and-locs "(ns foo.bar)" (h/file-uri "file:///a.clj"))

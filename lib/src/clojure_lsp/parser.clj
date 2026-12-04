@@ -126,28 +126,20 @@
   nil)
 
 (defn ^:private cached-zloc-of-document [uri {:keys [v text]}]
-  (let [entry (locking zloc-cache
-                (.get zloc-cache uri))]
-    (if (and entry
-             (= v (:v entry))
-             (identical? text (:text entry)))
-      (if-let [error (:error entry)]
-        (throw error)
-        (:zloc entry))
-      (let [result (try
-                     {:v v :text text :zloc (zloc-of-string text)}
-                     (catch Exception e
-                       {:v v :text text :error e}))]
-        (locking zloc-cache
-          (let [existing (.get zloc-cache uri)]
-            (when (or (nil? existing)
-                      (not (number? v))
-                      (not (number? (:v existing)))
-                      (>= v (:v existing)))
-              (.put zloc-cache uri result))))
-        (if-let [error (:error result)]
-          (throw error)
-          (:zloc result))))))
+  (let [result (locking zloc-cache
+                 (let [entry (.get zloc-cache uri)]
+                   (if (and entry
+                            (= v (:v entry))
+                            (identical? text (:text entry)))
+                     (:result entry)
+                     (let [result (delay (zloc-of-string text))]
+                       (when (or (nil? entry)
+                                 (not (number? v))
+                                 (not (number? (:v entry)))
+                                 (>= v (:v entry)))
+                         (.put zloc-cache uri {:v v :text text :result result}))
+                       result))))]
+    @result))
 
 (defn zloc-of-file [db uri]
   (let [document (get-in db [:documents uri])]

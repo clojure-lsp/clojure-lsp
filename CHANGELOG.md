@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Maintain `:internal-uris` and `:edn-uris` sets incrementally in `db` instead of scanning the entire `:analysis` map on every `internal-analysis`, `external-analysis`, and `edn-analysis` query. #2321
 - Bump clj-kondo to `2026.12.02-20261203.233234-3`.
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.

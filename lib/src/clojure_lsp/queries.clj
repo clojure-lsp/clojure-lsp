@@ -19,11 +19,29 @@
 
 ;;;; Filter analysis, using dep-graph
 
-(defn external-analysis [{:keys [analysis] :as db}]
-  (medley/remove-keys #(dep-graph/uri-internal? db %) analysis))
+(defn ^:private select-analysis-keys [analysis uris]
+  (if (and (not (instance? clojure.lang.PersistentArrayMap analysis))
+           (<= (count uris) (count analysis)))
+    (select-keys analysis uris)
+    (medley/filter-keys #(contains? uris %) analysis)))
 
-(defn internal-analysis [{:keys [analysis] :as db}]
-  (medley/filter-keys #(dep-graph/uri-internal? db %) analysis))
+(defn external-analysis [{:keys [analysis internal-uris] :as db}]
+  (if internal-uris
+    (if (seq analysis)
+      (if (and (not (instance? clojure.lang.PersistentArrayMap analysis))
+               (<= (count internal-uris) (count analysis))
+               (instance? clojure.lang.IEditableCollection analysis))
+        (persistent! (reduce dissoc! (transient analysis) internal-uris))
+        (medley/remove-keys #(contains? internal-uris %) analysis))
+      {})
+    (medley/remove-keys #(dep-graph/uri-internal? db %) analysis)))
+
+(defn internal-analysis [{:keys [analysis internal-uris] :as db}]
+  (if internal-uris
+    (if (seq analysis)
+      (select-analysis-keys analysis internal-uris)
+      {})
+    (medley/filter-keys #(dep-graph/uri-internal? db %) analysis)))
 
 (defn internal-plus-local-analysis [db uri]
   (assoc (internal-analysis db) uri (get-in db [:analysis uri])))
@@ -61,10 +79,14 @@
              {}
              (get-in documents [uri :namespaces])))
 
-(defn edn-analysis [{:keys [analysis]}]
-  (into {}
-        (filter (fn [[k _]] (string/ends-with? k ".edn")))
-        analysis))
+(defn edn-analysis [{:keys [analysis edn-uris]}]
+  (if edn-uris
+    (if (seq analysis)
+      (select-analysis-keys analysis edn-uris)
+      {})
+    (into {}
+          (filter (fn [[k _]] (string/ends-with? k ".edn")))
+          analysis)))
 
 (defn db-with-analysis [db f & args]
   (assoc db :analysis (apply f db args)))
@@ -133,7 +155,10 @@
 
 (defn ^:private find-last-order-by-project-analysis [xf db]
   (or (find-last xf (internal-analysis db))
-      (find-last xf (external-analysis db))))
+      (if-let [internal-uris (:internal-uris db)]
+        (find-last (comp (remove #(contains? internal-uris (key %))) xf)
+                   (:analysis db))
+        (find-last xf (external-analysis db)))))
 
 (defn ^:private var-definition-names [{:keys [name] :as element}]
   (let [defined-bys (defined-bys element)]

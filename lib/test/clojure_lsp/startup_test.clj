@@ -45,10 +45,16 @@
 
 (deftest load-db-cache!-test
   (let [uri "zipfile:///foo.jar::foo/bar.clj"
-        analysis {uri {:var-definitions [{:uri uri :name 'foo :bucket :var-definitions}]}}]
+        int-uri "file:///project/src/a.clj"
+        edn-uri "file:///project/deps.edn"
+        analysis {uri {:var-definitions [{:uri uri :name 'foo :bucket :var-definitions}]}
+                  int-uri {:var-definitions [{:uri int-uri :name 'bar :bucket :var-definitions}]}
+                  edn-uri {:symbols []}}]
     (testing "reuses the cached dep-graph and documents instead of replaying refresh-analysis"
       (let [dep-graph '{foo.bar {:uris #{"zipfile:///foo.jar::foo/bar.clj"} :internal? false}}
-            documents {uri {:namespaces #{'foo.bar} :internal? false :langs #{:clj}}}]
+            documents {uri {:namespaces #{'foo.bar} :internal? false :langs #{:clj}}
+                       int-uri {:namespaces #{'a} :internal? true :langs #{:clj}}
+                       edn-uri {:internal? true :langs #{:edn}}}]
         (with-redefs [db/read-local-cache (constantly {:project-analysis-type :project-and-full-dependencies
                                                        :analysis analysis
                                                        :dep-graph dep-graph
@@ -59,7 +65,24 @@
             (#'startup/load-db-cache! "/project" db*)
             (is (= dep-graph (:dep-graph @db*)))
             (is (= documents (:documents @db*)))
-            (is (= analysis (:analysis @db*)))))))
+            (is (= analysis (:analysis @db*)))
+            (is (= #{int-uri edn-uri} (:internal-uris @db*)))
+            (is (= #{edn-uri} (:edn-uris @db*)))))))
+    (testing "reuses cached :internal-uris and :edn-uris when present"
+      (let [dep-graph '{foo.bar {:uris #{"zipfile:///foo.jar::foo/bar.clj"} :internal? false}}
+            documents {uri {:namespaces #{'foo.bar} :internal? false :langs #{:clj}}}]
+        (with-redefs [db/read-local-cache (constantly {:project-analysis-type :project-and-full-dependencies
+                                                       :analysis analysis
+                                                       :dep-graph dep-graph
+                                                       :documents documents
+                                                       :internal-uris #{int-uri}
+                                                       :edn-uris #{edn-uri}})
+                      lsp.kondo/canonicalize-java-analysis identity
+                      dep-graph/refresh-analysis (fn [& _] (throw (ex-info "should not rebuild dep-graph" {})))]
+          (let [db* (atom {:project-analysis-type :project-and-full-dependencies})]
+            (#'startup/load-db-cache! "/project" db*)
+            (is (= #{int-uri} (:internal-uris @db*)))
+            (is (= #{edn-uri} (:edn-uris @db*)))))))
     (testing "rebuilds the dep-graph when the cache has none (older cache format)"
       (with-redefs [db/read-local-cache (constantly {:project-analysis-type :project-and-full-dependencies
                                                      :analysis analysis})
@@ -70,17 +93,41 @@
           (is (true? (:rebuilt? @db*)))
           (is (= analysis (:analysis @db*))))))))
 
+(deftest load-db-cache-replaces-uri-classification-test
+  (let [uri "file:///project/a.clj"
+        kept-uri "file:///project/b.clj"
+        cache {:project-analysis-type :project-and-full-dependencies
+               :analysis {uri {}}
+               :dep-graph {}
+               :documents {uri {:internal? false}}}]
+    (doseq [cache [cache (assoc cache :internal-uris #{} :edn-uris #{})]]
+      (let [db* (atom {:project-analysis-type :project-and-full-dependencies
+                       :analysis {uri {} kept-uri {}}
+                       :documents {uri {:internal? true} kept-uri {:internal? true}}
+                       :internal-uris #{uri kept-uri}
+                       :edn-uris #{}})]
+        (with-redefs [db/read-local-cache (constantly cache)
+                      lsp.kondo/canonicalize-java-analysis identity]
+          (#'startup/load-db-cache! "/project" db*)
+          (is (false? (get-in @db* [:documents uri :internal?])))
+          (is (false? (dep-graph/uri-internal? @db* uri)))
+          (is (= #{kept-uri} (:internal-uris @db*))))))))
+
 (deftest db-without-uris-test
-  (let [uri "file:///a.clj"
+  (let [uri "file:///a.edn"
         kept "file:///b.clj"
         db {:analysis {uri {:var-definitions [{:name 'a}]} kept {:var-definitions [{:name 'b}]}}
             :documents {uri {:internal? true} kept {:internal? true}}
-            :dep-graph '{a {:uris #{"file:///a.clj"}} b {:uris #{"file:///b.clj"}}}
+            :internal-uris #{uri kept}
+            :edn-uris #{uri}
+            :dep-graph '{a {:uris #{"file:///a.edn"}} b {:uris #{"file:///b.clj"}}}
             :diagnostics {:clj-kondo {uri [{:code :x}] kept [{:code :y}]}}}
         result (lsp.kondo/db-without-uris db [uri])]
     (is (nil? (get-in result [:analysis uri])))
     (is (nil? (get-in result [:documents uri])))
     (is (nil? (get-in result [:diagnostics :clj-kondo uri])))
+    (is (= #{kept} (:internal-uris result)))
+    (is (= #{} (:edn-uris result)))
     (testing "other uris are kept"
       (is (some? (get-in result [:analysis kept])))
       (is (some? (get-in result [:diagnostics :clj-kondo kept]))))))

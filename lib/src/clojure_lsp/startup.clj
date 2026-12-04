@@ -245,8 +245,10 @@
                            (let [merged-analysis (merge (:analysis state-db) analysis)
                                  merged-docs (merge (:documents state-db) (:documents db-cache))
                                  internal-uris (if-let [cached-internal (:internal-uris db-cache)]
-                                                 (into (or (:internal-uris state-db) #{}) cached-internal)
-                                                 (into (or (:internal-uris state-db) #{})
+                                                 (into cached-internal
+                                                       (remove #(contains? (:documents db-cache) %))
+                                                       (:internal-uris state-db))
+                                                 (into #{}
                                                        (comp dep-graph/internal-xf (map key))
                                                        merged-docs))
                                  edn-uris (if-let [cached-edn (:edn-uris db-cache)]

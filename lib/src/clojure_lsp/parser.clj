@@ -6,7 +6,9 @@
    [clojure.string :as string]
    [rewrite-clj.node :as n]
    [rewrite-clj.parser :as p]
-   [rewrite-clj.zip :as z]))
+   [rewrite-clj.zip :as z])
+  (:import
+   [java.util LinkedHashMap]))
 
 (set! *warn-on-reflection* true)
 
@@ -106,9 +108,44 @@
     (catch Exception _e
       (logger/warn "It was not possible to parse text. Probably not valid clojure code."))))
 
+(def ^:private zloc-cache-max-entries 64)
+
+(def ^:private ^LinkedHashMap zloc-cache
+  (proxy [LinkedHashMap] [16 (float 0.75) true]
+    (removeEldestEntry [_eldest]
+      (> (.size ^LinkedHashMap this) zloc-cache-max-entries))))
+
+(defn evict-zloc-cache! [uri]
+  (locking zloc-cache
+    (.remove zloc-cache uri))
+  nil)
+
+(defn clear-zloc-cache! []
+  (locking zloc-cache
+    (.clear zloc-cache))
+  nil)
+
+(defn ^:private cached-zloc-of-document [uri {:keys [v text]}]
+  (let [result (locking zloc-cache
+                 (let [entry (.get zloc-cache uri)]
+                   (if (and entry
+                            (= v (:v entry))
+                            (identical? text (:text entry)))
+                     (:result entry)
+                     (let [result (delay (zloc-of-string text))]
+                       (when (or (nil? entry)
+                                 (not (number? v))
+                                 (not (number? (:v entry)))
+                                 (>= v (:v entry)))
+                         (.put zloc-cache uri {:v v :text text :result result}))
+                       result))))]
+    @result))
+
 (defn zloc-of-file [db uri]
-  (zloc-of-string (or (get-in db [:documents uri :text])
-                      (shared/slurp-uri uri))))
+  (let [document (get-in db [:documents uri])]
+    (if (:text document)
+      (cached-zloc-of-document uri document)
+      (zloc-of-string (shared/slurp-uri uri)))))
 
 (defn safe-zloc-of-file [db uri]
   (try

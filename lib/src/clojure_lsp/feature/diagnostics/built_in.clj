@@ -43,7 +43,10 @@
         uris-with-ignores (filterv #(re-find #":clj-kondo/ignore|:clojure-lsp/ignore" (text-by-uri %)) uris)]
     (reduce
       (fn [acc uri]
-        (let [ignores (loop [zloc (z/next (parser/safe-zloc-of-string (text-by-uri uri)))
+        (let [root-zloc (if (get-in db [:documents uri :text])
+                          (parser/safe-zloc-of-file db uri)
+                          (parser/safe-zloc-of-string (text-by-uri uri)))
+              ignores (loop [zloc (z/next root-zloc)
                              ignores []]
                         (if-let [node (z/find-next-tag zloc z/right :uneval)]
                           (cond

@@ -185,6 +185,23 @@
           (is (some? (parser/safe-zloc-of-file (h/db) uri)))
           (is (= 2 @parse-count)))))
 
+    (testing "does not restore an evicted in-flight parse"
+      (let [started (promise)
+            resume (promise)
+            db {:documents {uri {:v 1 :text "(ns a)"}}}]
+        (parser/clear-zloc-cache!)
+        (with-redefs [parser/zloc-of-string (fn [text]
+                                              (deliver started true)
+                                              (deref resume 5000 nil)
+                                              (orig-zloc-of-string text))]
+          (let [result (future (parser/zloc-of-file db uri))]
+            (is (true? (deref started 5000 nil)))
+            (parser/evict-zloc-cache! uri)
+            (deliver resume true)
+            (is (= "(ns a)" (some-> (deref result 5000 nil) z/root-string)))
+            (is (nil? (locking @#'parser/zloc-cache
+                        (.get ^java.util.LinkedHashMap @#'parser/zloc-cache uri))))))))
+
     (testing "bounds cache size with LRU eviction"
       (parser/clear-zloc-cache!)
       (let [max-entries @#'parser/zloc-cache-max-entries

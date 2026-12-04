@@ -93,6 +93,26 @@
           (is (true? (:rebuilt? @db*)))
           (is (= analysis (:analysis @db*))))))))
 
+(deftest load-db-cache-replaces-uri-classification-test
+  (let [uri "file:///project/a.clj"
+        kept-uri "file:///project/b.clj"
+        cache {:project-analysis-type :project-and-full-dependencies
+               :analysis {uri {}}
+               :dep-graph {}
+               :documents {uri {:internal? false}}}]
+    (doseq [cache [cache (assoc cache :internal-uris #{} :edn-uris #{})]]
+      (let [db* (atom {:project-analysis-type :project-and-full-dependencies
+                       :analysis {uri {} kept-uri {}}
+                       :documents {uri {:internal? true} kept-uri {:internal? true}}
+                       :internal-uris #{uri kept-uri}
+                       :edn-uris #{}})]
+        (with-redefs [db/read-local-cache (constantly cache)
+                      lsp.kondo/canonicalize-java-analysis identity]
+          (#'startup/load-db-cache! "/project" db*)
+          (is (false? (get-in @db* [:documents uri :internal?])))
+          (is (false? (dep-graph/uri-internal? @db* uri)))
+          (is (= #{kept-uri} (:internal-uris @db*))))))))
+
 (deftest db-without-uris-test
   (let [uri "file:///a.edn"
         kept "file:///b.clj"

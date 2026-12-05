@@ -19,6 +19,9 @@
 - Fix unsaved changes of open files being replaced by their contents on disk when re-analyzing the references of an edited file, causing false `unresolved-var` diagnostics and missing references. #2501
 - Fix `add-missing-import` command failing with an internal error when called without the optional import name, instead of importing the class under the cursor. #2502
 - Add `--diagnostics-level` and `--fail-level` options to the `diagnostics` command and API, to filter printed diagnostics by severity and choose which severity makes it fail. #2542
+- Support pulling the diagnostics of a document via `textDocument/diagnostic`, advertised as `experimental.pullDiagnostics` only, so published diagnostics are unchanged. #2567
+- Fix requests that wait for analysis, like hover or code actions, not waiting for the first change after a file is opened. #2567
+- Fix deleted files keeping the diagnostics of the built-in and custom linters. #2567
 
 ## 2026.10.15-11.42.38
 

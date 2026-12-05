@@ -534,6 +534,13 @@
                                              (mapv #(assoc % :annotation-id "confirmClojureLspRefactor") edits)))
             (:kind change) (assoc :annotation-id "confirmClojureLspRefactor"))) changes))
 
+(defn client-applies-edits?
+  "Whether the server may send `workspace/applyEdit` requests to the client.
+  Only a client that declared the `workspace.applyEdit` capability as false is
+  excluded: one that omits the capability may still apply edits."
+  [db]
+  (not (false? (get-in db [:client-capabilities :workspace :apply-edit]))))
+
 ;; TODO move to a better place
 (defn client-changes [changes db]
   (let [document-changes-capability (get-in db [:client-capabilities :workspace :workspace-edit :document-changes])

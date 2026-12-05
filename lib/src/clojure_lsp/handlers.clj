@@ -385,7 +385,7 @@
     :lsp/clojuredocs-raw
     (f.clojuredocs/find-docs-for sym-name sym-ns db*)))
 
-(defn execute-command [{:keys [producer] :as components} {:keys [command arguments]}]
+(defn execute-command [{:keys [producer db*] :as components} {:keys [command arguments]}]
   (shared/logging-task
     :lsp/execute-command
     (when-let [{:keys [edit show-document-after-edit error] :as result} (f.command/call-command (keyword command) arguments components)]
@@ -395,7 +395,10 @@
           (when edit
             ;; waits for client to apply edit before showing doc/moving cursor
             (producer/publish-workspace-edit producer edit))
-          (when show-document-after-edit
+          ;; The document range refers to the text as it is after the edit, so
+          ;; it is only shown to a client that was asked to apply the edit.
+          (when (and show-document-after-edit
+                     (or (not edit) (shared/client-applies-edits? @db*)))
             (->> (update show-document-after-edit :range #(or (some-> % shared/->range)
                                                               shared/full-file-range))
                  (producer/show-document-request producer)))

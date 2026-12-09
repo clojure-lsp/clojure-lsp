@@ -75,10 +75,10 @@
        arglist-strs))
 
 (defn signature-help [uri row col {:keys [db*] :as components}]
-  (when-let [function-loc (some-> (f.file-management/force-get-document-text uri components)
-                                  parser/safe-zloc-of-string
-                                  (parser/to-pos row col)
-                                  edit/find-function-usage-name-loc)]
+  (when-let [function-loc (when (f.file-management/force-get-document-text uri components)
+                            (some-> (parser/safe-zloc-of-file @db* uri)
+                                    (parser/to-pos row col)
+                                    edit/find-function-usage-name-loc))]
     (let [db @db*
           arglist-nodes (function-loc->arglist-nodes function-loc)
           function-meta (meta (z/node function-loc))

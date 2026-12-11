@@ -1,6 +1,6 @@
 (ns integration.diagnostics-test
   (:require
-   [clojure.test :refer [deftest testing]]
+   [clojure.test :refer [deftest is testing]]
    [integration.fixture :as fixture]
    [integration.helper :as h]
    [integration.lsp :as lsp]))
@@ -173,3 +173,28 @@
         :message "\"sample-test.diagnostics.depend.b\" should not depend on \"sample-test.diagnostics.depend.a\" (layer \":b\" on \":a\")"
         :tags []}]
       (lsp/client-awaits-server-diagnostics "diagnostics/depend/b.clj"))))
+
+(deftest pull-diagnostics
+  (lsp/start-process!)
+  (lsp/request! (fixture/initialize-request))
+  (lsp/notify! (fixture/initialized-notification))
+  (lsp/notify! (fixture/did-open-source-path-notification "text_change/a.clj"))
+
+  (testing "A document without findings gets an empty full report"
+    (is (= {:kind "full" :items []}
+           (lsp/request! (fixture/document-diagnostic-request "text_change/a.clj")))))
+
+  (testing "The report requested right after a change reflects that change"
+    (lsp/notify! (fixture/did-change-notification "text_change/a.clj" 1 [["(foo 1)" 4 0 4 5]]))
+    (let [{:keys [kind items]} (lsp/request! (fixture/document-diagnostic-request "text_change/a.clj"))]
+      (is (= "full" kind))
+      (h/assert-submaps
+        [{:code "invalid-arity"
+          :source "clj-kondo"
+          :severity 1
+          :range {:start {:line 4 :character 0} :end {:line 4 :character 7}}}]
+        items))
+
+    (lsp/notify! (fixture/did-change-notification "text_change/a.clj" 2 [["(foo)" 4 0 4 7]]))
+    (is (= {:kind "full" :items []}
+           (lsp/request! (fixture/document-diagnostic-request "text_change/a.clj"))))))

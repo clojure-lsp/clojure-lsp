@@ -42,6 +42,7 @@ Below are all the currently supported LSP capabilities and their implementation 
 | textDocument/didSave                   | √    | Do nothing currently                                                          |
 | textDocument/didClose                  | √    |                                                                               |
 | textDocument/publishDiagnostics        | √    |                                                                               |
+| textDocument/diagnostic                | √    | Not advertised, see [Pull diagnostics](#pull-diagnostics)                     |
 | textDocument/completion                | √    |                                                                               |
 | completionItem/resolve                 | √    |                                                                               |
 | textDocument/hover                     | √    |                                                                               |
@@ -127,6 +128,30 @@ Emacs provides all those refactorings via [lsp-mode](https://emacs-lsp.github.io
 Other clients might provide a higher level interface to `workspace/executeCommand` you need to pass the path, line and character numbers.
 
 If the client supports LSP change annotation support, multi-file refactoring responses may include a {"needsConfirmation" true} so the client can prompt the user to approve refactorings.
+
+### Pull diagnostics
+
+A client can ask for the current diagnostics of one document instead of waiting for `textDocument/publishDiagnostics`. This suits tools that edit a file and then need its diagnostics, without guessing whether a notification is still on its way.
+
+Type: Client request with response
+
+Capability: `experimental.pullDiagnostics`
+
+Method: `textDocument/diagnostic`
+
+Params: `DocumentDiagnosticParams`, of which only `textDocument.uri` is used
+
+Response: `{"kind": "full", "items": Diagnostic[]}`
+
+  - The items are the same diagnostics that are published for the document, and they come from analysis at least as new as the document version the server held when the request arrived: the response waits for pending `textDocument/didChange` notifications of that document to be analyzed.
+
+  - The report is always full: there is no `resultId`, no `unchanged` report and no `relatedDocuments`.
+
+  - `diagnosticProvider` is not advertised, so editors do not start pulling, and `textDocument/publishDiagnostics` is sent as before, also to clients that pull.
+
+  - Diagnostics that depend on other files, like unused public vars or the arity of a function defined elsewhere, may lag: after a change in one file the files related to it are linted again in the background, and a request for one of those files does not wait for that.
+
+  - `workspace/diagnostic` and `workspace/diagnostic/refresh` are not supported.
 
 ### Custom methods
 

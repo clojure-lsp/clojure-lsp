@@ -45,7 +45,13 @@
                      (lsp.kondo/db-with-results kondo-result)
                      (lsp.depend/db-with-results depend-result)
                      (f.diagnostics.built-in/db-with-results #(f.diagnostics.built-in/analyze-uri! uri %))
-                     (f.diagnostics.custom/db-with-results #(f.diagnostics.custom/analyze-uri! uri %)))))
+                     (f.diagnostics.custom/db-with-results #(f.diagnostics.custom/analyze-uri! uri %))
+                     ;; Requests that wait for analysis compare this with the
+                     ;; document version, so without it they would not wait
+                     ;; for the first change after the open. Reset rather than
+                     ;; advanced because a reopened document restarts at
+                     ;; version 0.
+                     (assoc-in [:documents uri :analyzed-version] 0))))
     (f.diagnostic/publish-diagnostics! uri components))
   (when allow-create-ns
     (when-let [create-ns-edits (create-ns-changes uri text @db*)]
@@ -306,7 +312,9 @@
       (dep-graph/remove-doc uri)
       (shared/dissoc-in [:documents uri])
       (shared/dissoc-in [:analysis uri])
-      (shared/dissoc-in [:diagnostics :clj-kondo uri])))
+      (shared/dissoc-in [:diagnostics :clj-kondo uri])
+      (shared/dissoc-in [:diagnostics :built-in uri])
+      (shared/dissoc-in [:diagnostics :custom uri])))
 
 (defn ^:private files-deleted [old-db {:keys [db*] :as components} uris]
   (swap! db* #(reduce db-without-uri % uris))

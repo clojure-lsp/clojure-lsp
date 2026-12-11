@@ -1,6 +1,6 @@
 (ns integration.code-action-test
   (:require
-   [clojure.test :refer [deftest testing]]
+   [clojure.test :refer [deftest is testing]]
    [integration.fixture :as fixture]
    [integration.helper :as h]
    [integration.lsp :as lsp]))
@@ -75,3 +75,56 @@
                      :end   {:line      6
                              :character 4}}}
         (lsp/client-awaits-server-request :window/showDocument)))))
+
+(def ^:private apply-edit-timeout-ms
+  "How long the server waits for the client to answer workspace/applyEdit."
+  10000)
+
+(defn ^:private initialize-and-open-sample! [workspace-capabilities]
+  (lsp/start-process!)
+  (lsp/request! (fixture/initialize-request
+                  {:initializationOptions fixture/default-init-options
+                   :capabilities          {:window    {:showDocument {:support true}}
+                                           :workspace (merge {:workspaceEdit {:documentChanges true}}
+                                                             workspace-capabilities)}}))
+  (lsp/notify! (fixture/initialized-notification))
+  (lsp/notify! (fixture/did-open-source-path-notification sample-file-name)))
+
+(defn ^:private drag-forward! []
+  (lsp/request! (fixture/execute-command-request "drag-forward"
+                                                 (h/source-path->uri sample-file-name)
+                                                 5 4)))
+
+(deftest execute-command-for-client-that-cannot-apply-edits
+  (initialize-and-open-sample! {:applyEdit false})
+  ;; No response is mocked for workspace/applyEdit, so a server that sent it
+  ;; anyway would answer the command only after giving up on the client.
+  (let [start-ns (System/nanoTime)
+        result (drag-forward!)
+        elapsed-ms (/ (- (System/nanoTime) start-ns) 1e6)]
+    (testing "the edit is the result of the command"
+      (h/assert-submaps
+        [{:edits [{:range {:start {:line 4, :character 3}
+                           :end {:line 5, :character 20}}
+                   :newText ":c 3"}
+                  {:range {:start {:line 6, :character 3}
+                           :end {:line 6, :character 7}}
+                   :newText ";; b comment\n   :b 2 ;; 2 comment"}]}]
+        (:documentChanges result)))
+    (testing "the server does not wait for the client to apply the edit"
+      (is (< elapsed-ms apply-edit-timeout-ms)))
+    (testing "the client is not asked to apply the edit"
+      (is (not (lsp/client-received-server-request? :workspace/applyEdit))))
+    (testing "the cursor is not repositioned for an edit the client did not apply"
+      (is (not (lsp/client-received-server-request? :window/showDocument))))))
+
+(deftest execute-command-for-client-that-declares-apply-edit
+  (initialize-and-open-sample! {:applyEdit true})
+  (lsp/mock-response :workspace/applyEdit {:applied true})
+  (lsp/mock-response :window/showDocument {:success true})
+  (let [result (drag-forward!)]
+    (testing "the client is asked to apply the edit the command returns"
+      (is (some? (:documentChanges result)))
+      (is (= result (:edit (lsp/client-awaits-server-request :workspace/applyEdit)))))
+    (testing "the cursor is repositioned"
+      (is (some? (lsp/client-awaits-server-request :window/showDocument))))))

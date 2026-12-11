@@ -19,6 +19,7 @@
 - Fix unsaved changes of open files being replaced by their contents on disk when re-analyzing the references of an edited file, causing false `unresolved-var` diagnostics and missing references. #2501
 - Fix `add-missing-import` command failing with an internal error when called without the optional import name, instead of importing the class under the cursor. #2502
 - Add `--diagnostics-level` and `--fail-level` options to the `diagnostics` command and API, to filter printed diagnostics by severity and choose which severity makes it fail. #2542
+- Fix `workspace/applyEdit` being sent to clients that declare the `workspace.applyEdit` capability as `false`: `workspace/executeCommand` now answers them right away with the edit as its result, instead of waiting 10 seconds for a response. #2563
 
 ## 2026.10.15-11.42.38
 

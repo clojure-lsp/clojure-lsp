@@ -487,12 +487,24 @@
             :analysis {:java-class-definitions true
                        :java-member-definitions true}}})
 
+(defn ^:private jar-entry-uri?
+  "Whether `uri` is of a file inside a jar, e.g. a dependency file opened in
+  the editor."
+  [^String uri]
+  (or (string/starts-with? uri "jar:")
+      (string/starts-with? uri "zipfile:")))
+
 (defn ^:private config-for-single-file [uri db*]
   (let [db @db*
         filename (shared/uri->filename uri)
         lang (shared/uri->file-type uri)
         settings (settings/all db)]
-    (-> {:cache true
+    (-> {;; Files inside jars are linted only for their analysis, as we don't
+         ;; publish their diagnostics, and writing their namespace to the
+         ;; clj-kondo cache could overwrite the one written by the classpath
+         ;; analysis, with another version of the library or partially, e.g.
+         ;; only core.clj from all files of clojure.core.
+         :cache (not (jar-entry-uri? uri))
          :lint ["-"]
          :copy-configs (get settings :copy-kondo-configs? true)
          :filename filename

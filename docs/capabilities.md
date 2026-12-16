@@ -92,6 +92,7 @@ It should be possible to introduce most of the refactorings [here](https://githu
 #### More details
 
 Calling `executeCommand` with the following commands and additional args will notify the client with `applyEdit`.
+A client that declares the `workspace.applyEdit` capability as `false` is not sent `applyEdit` and only receives the edit as the result of `executeCommand`.
 All commands expect the first three args to be `[document-uri, line, character]` (eg `["file:///home/snoe/file.clj", 13, 11]`)
 
 | done | command             | args                                                                      | notes |

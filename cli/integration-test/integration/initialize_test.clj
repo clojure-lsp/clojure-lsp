@@ -134,7 +134,8 @@
                        :projectTree true
                        :cursorInfo true
                        :serverInfo true
-                       :clojuredocs true}}}
+                       :clojuredocs true
+                       :pullDiagnostics true}}}
 
       (lsp/request! (fixture/initialize-request (merge fixture/default-init-options
                                                        {:workDoneToken "integration-test"

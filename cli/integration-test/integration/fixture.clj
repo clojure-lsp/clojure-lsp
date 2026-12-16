@@ -83,6 +83,10 @@
    {:textDocument {:uri (h/source-path->uri path)}
     :position {:line line :character character}}])
 
+(defn document-diagnostic-request [path]
+  [:textDocument/diagnostic
+   {:textDocument {:uri (h/source-path->uri path)}}])
+
 (defn linked-editing-range-request [path line character]
   [:textDocument/linkedEditingRange
    {:textDocument {:uri (h/source-path->uri path)}

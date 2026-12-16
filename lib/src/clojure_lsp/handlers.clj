@@ -514,6 +514,19 @@
     (let [[row col] (shared/position->row-col (:start range))]
       (f.call-hierarchy/outgoing uri row col components))))
 
+(defn document-diagnostic
+  "Answers `textDocument/diagnostic` with a full report: every diagnostic of
+  the document, taken from analysis at least as new as the document version
+  held when the request arrived. Diagnostics that depend on other files may
+  lag, because files are re-linted in the background after a change
+  elsewhere."
+  [{:keys [db*] :as components} {:keys [text-document]}]
+  (process-after-changes
+    components (:uri text-document)
+    :lsp/document-diagnostic
+    {:kind "full"
+     :items (vec (f.diagnostic/find-diagnostics (:uri text-document) @db*))}))
+
 (defn linked-editing-ranges
   [{:keys [db*] :as components} {:keys [text-document position]}]
   (process-after-changes

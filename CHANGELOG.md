@@ -22,6 +22,9 @@
 - Fix non-deterministic analysis and lint, like false `unresolved-symbol`/`unresolved-var`, when more than one project file is found, e.g. `deps.edn` and `bb.edn`, using different versions of the same library: classpaths are now merged in `:project-specs` order and only the library version from the first project spec is analyzed. #2580
 - Fix analysis of dependencies no longer on the classpath, like the previous version of a bumped dependency, lingering in the cache and the clj-kondo cache not being updated when switching back to a previously analyzed version. #2580
 - Fix opening a dependency file overwriting the clj-kondo cache of its namespace, affecting the lint of the project files using it. #2580
+- Support pulling the diagnostics of a document via `textDocument/diagnostic`, advertised as `experimental.pullDiagnostics` only, so published diagnostics are unchanged. #2567
+- Fix requests that wait for analysis, like hover or code actions, not waiting for the first change after a file is opened. #2567
+- Fix deleted files keeping the diagnostics of the built-in and custom linters. #2567
 
 ## 2026.10.15-11.42.38
 

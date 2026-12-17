@@ -34,7 +34,7 @@
           remaining (subs changelog-content section-end)]
       (if (re-find #"- Bump cljfmt to `[^`]+`\." unreleased)
         (str (string/replace unreleased #"- Bump cljfmt to `[^`]+`\." new-bullet) remaining)
-        (str (string/replace-first unreleased "## Unreleased\n\n" (str "## Unreleased\n\n" new-bullet "\n")) remaining)))
+        (str (string/replace-first unreleased #"## Unreleased\n\n?" (str "## Unreleased\n\n" new-bullet "\n")) remaining)))
     changelog-content))
 
 (defn ^:private write-github-output! [changed? old-version new-version]

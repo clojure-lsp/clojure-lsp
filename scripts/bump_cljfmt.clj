@@ -62,6 +62,10 @@
       (do (println "Could not resolve the latest cljfmt release from Clojars.")
           (System/exit 1))
 
+      (not (re-matches #"\d+\.\d+\.\d+" new-version))
+      (do (println "Skipping cljfmt" new-version "since it is not a plain X.Y.Z release.")
+          (write-github-output! false old-version new-version))
+
       (= old-version new-version)
       (do (println "cljfmt already at the latest release:" old-version)
           (write-github-output! false old-version new-version))

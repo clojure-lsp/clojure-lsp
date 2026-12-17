@@ -54,6 +54,7 @@
          release make/release
 
          bump-clj-kondo bump-kondo/bump-clj-kondo
+         bump-cljfmt bump-cljfmt/bump-cljfmt
 
          deploy-clojars make/deploy-clojars
          deploy-clojars-standalone make/deploy-clojars-standalone

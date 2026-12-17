@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - 'deps-lock.json'
       - '.github/workflows/bump_clj_kondo.yml'
+      - '.github/workflows/bump_cljfmt.yml'
       - '.github/workflows/ci.yml'
       - '.github/workflows/bump_downstreams.yml'
       - '.github/workflows/nightly.yml'
@@ -39,5 +40,7 @@ jobs:
       with:
         skips: "pom github-action"
         directories: "cli lib"
+        # bumped by bump_clj_kondo.yml and bump_cljfmt.yml
+        excludes: "clj-kondo/clj-kondo dev.weavejester/cljfmt"
         git-username: clojure-lsp-bot
         github-token: ${{ secrets.CLOJURE_LSP_BOT_TOKEN }}

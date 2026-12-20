@@ -140,3 +140,11 @@
     (is (= :eager (#'lsp.kondo/java-member-definitions-mode {:analysis {:java {:member-definitions true}}}))))
   (testing "false disables member definitions entirely"
     (is (= :off (#'lsp.kondo/java-member-definitions-mode {:analysis {:java {:member-definitions false}}})))))
+
+(deftest config-for-single-file-cache-test
+  (let [db* (atom {:settings {}})]
+    (testing "project files use the clj-kondo cache"
+      (is (true? (:cache (#'lsp.kondo/config-for-single-file "file:///project/src/foo.clj" db*)))))
+    (testing "files inside jars don't use the clj-kondo cache, so opening them can't overwrite it"
+      (is (false? (:cache (#'lsp.kondo/config-for-single-file "zipfile:///m2/clojure-1.12.8.jar::clojure/core.clj" db*))))
+      (is (false? (:cache (#'lsp.kondo/config-for-single-file "jar:file:///m2/clojure-1.12.8.jar!/clojure/core.clj" db*)))))))

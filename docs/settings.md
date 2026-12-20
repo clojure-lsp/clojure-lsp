@@ -133,7 +133,7 @@ This is a summary of the current logic and supported project types:
 - `babashka`: If a `bb.edn` is found at the project root, clojure-lsp will run `bb print-deps --format classpath`.
 - `squint`: If a `squint.edn` is found at the project root, clojure-lsp will run `clojure -Sdeps squint.edn -Spath` with `:source-aliases` specified if any. It's recommended to configure inside `squint.edn`, in your source-alias (`dev` for example), the clojurescript dependency. Example: `:aliases {:dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.42"}}}}`
 
-Note that it's possible to have more than one project type at the same time e.g. deps + babashka, clojure-lsp will merge the classpath and everything should work fine.
+Note that it's possible to have more than one project type at the same time e.g. deps + babashka, clojure-lsp will merge their classpaths following the `:project-specs` order, removing duplicates. When the same library is found with different versions, e.g. a `deps.edn` using a newer Clojure than the one built into babashka, only the version from the first project spec is analyzed, like the JVM would use the first one on the classpath, so by default `project.clj` and `deps.edn` versions take precedence over the `bb.edn` ones. This applies to jars following the maven local repository layout and to gitlibs, you can check the chosen and ignored versions in the logs.
 
 Make sure to have these programs available on the `PATH` environment variable used by your editor, otherwise clojure-lsp will warn about a classpath scan fail, causing a lot of features to not work properly.
 

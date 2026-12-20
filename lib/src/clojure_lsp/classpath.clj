@@ -8,8 +8,8 @@
    [clojure-lsp.source-paths :as source-paths]
    [clojure.java.io :as io]
    [clojure.java.shell :as shell]
-   [clojure.set :as set]
-   [clojure.string :as string])
+   [clojure.string :as string]
+   [medley.core :as medley])
   (:import
    (java.io ByteArrayOutputStream)))
 
@@ -118,7 +118,9 @@
                             (string/split sep))]
               (logger/debug logger-tag "Classpath found, paths: " paths)
               {:command command
-               :paths (set paths)})
+               ;; classpath order matters, e.g. to know which version of a
+               ;; library takes precedence, see `merge-classpaths`.
+               :paths (into [] (distinct) paths)})
             {:command command
              :env env-with-default
              :error err}))
@@ -150,13 +152,77 @@
           (producer/show-message producer (format "Classpath lookup failed when running `%s`. Some features may not work properly." command) :error error)))
       paths)))
 
-(defn scan-classpath! [{:keys [db* producer]}]
+(def ^:private gitlib-path-regex
+  ;; <gitlibs>/libs/<lib-group>/<lib-name>/<sha>[/<sub-path>]
+  #"^(.*[/\\]libs[/\\][^/\\]+[/\\][^/\\]+)[/\\]([0-9a-f]{40})(?:[/\\].*)?$")
+
+(defn ^:private library
+  "Returns the version-agnostic `:id` and the `:version` of the library the
+  classpath `path` belongs to, when it follows the maven local repository
+  layout (`<group-path>/<artifact>/<version>/<artifact>-<version>*.jar`) or the
+  gitlibs layout (`<gitlibs>/libs/<lib-group>/<lib-name>/<sha>/...`), nil
+  otherwise."
+  [^String path]
+  (if-let [[_ lib-dir sha] (re-matches gitlib-path-regex path)]
+    {:id lib-dir :version sha}
+    (when (string/ends-with? path ".jar")
+      (let [file (io/file path)
+            version-dir (.getParentFile file)
+            artifact-dir (some-> version-dir .getParentFile)]
+        (when artifact-dir
+          (let [version (.getName version-dir)
+                ;; timestamped snapshot jars live in the `<version>-SNAPSHOT` dir
+                jar-prefix (str (.getName artifact-dir) "-" (string/replace version #"-SNAPSHOT$" ""))]
+            (when (string/starts-with? (.getName file) jar-prefix)
+              {:id (.getPath artifact-dir) :version version})))))))
+
+(defn ^:private merge-classpaths
+  "Merge the `classpaths` found for each project spec into a single classpath,
+  preserving their order and removing duplicated paths.
+
+  When the same library is found with different versions, e.g. a `deps.edn`
+  using a newer Clojure than the one built into babashka for a `bb.edn`, only
+  the version from the first classpath is kept, the same way the JVM uses the
+  first occurrence on its classpath. Otherwise, both versions would be
+  analyzed and which one prevails in the clj-kondo cache and in the analysis
+  would be non-deterministic."
+  [classpaths]
+  (let [entries (for [{:keys [project-path paths]} classpaths
+                      path paths]
+                  {:path path
+                   :project-path project-path
+                   :library (library path)})
+        chosen (reduce (fn [chosen {:keys [library] :as entry}]
+                         (if (and library (not (contains? chosen (:id library))))
+                           (assoc chosen (:id library) entry)
+                           chosen))
+                       {}
+                       entries)
+        other-version? (fn [{:keys [library]}]
+                         (and library
+                              (not= (:version library)
+                                    (get-in chosen [(:id library) :library :version]))))]
+    (doseq [{:keys [path project-path library]} (medley/distinct-by :path (filter other-version? entries))]
+      (let [chosen-entry (get chosen (:id library))]
+        (logger/info logger-tag (format "Multiple versions of the same library found, using '%s' from %s and ignoring '%s' from %s"
+                                        (:path chosen-entry) (:project-path chosen-entry) path project-path))))
+    (into [] (comp (remove other-version?) (map :path) (distinct)) entries)))
+
+(defn scan-classpath!
+  "Find the classpath of every project spec matching the project and merge
+  them in `:project-specs` order, see `merge-classpaths`. Returns nil if every
+  classpath lookup failed."
+  [{:keys [db* producer]}]
   (let [db @db*
-        root-path (shared/uri->path (:project-root-uri db))]
-    (->> (settings/get db [:project-specs])
-         (filter (partial valid-project-spec? root-path))
-         (mapv #(lookup-classpath-handling-error! % root-path producer))
-         (reduce set/union))))
+        root-path (shared/uri->path (:project-root-uri db))
+        classpaths (->> (settings/get db [:project-specs])
+                        (filter (partial valid-project-spec? root-path))
+                        (mapv (fn [{:keys [project-path] :as project-spec}]
+                                {:project-path project-path
+                                 :paths (lookup-classpath-handling-error! project-spec root-path producer)})))]
+    (when (or (empty? classpaths)
+              (some :paths classpaths))
+      (merge-classpaths classpaths))))
 
 (defn ^:private lein-source-aliases [source-aliases]
   (some->> source-aliases
@@ -186,7 +252,8 @@
 
 (defn default-project-specs
   "A col of project-specs, clojure-lsp will use each matched project-spec and
-   merge removing duplicates.
+   merge their classpaths in order removing duplicates. When the same library
+   is found with different versions, the one from the first project-spec wins.
 
   `project-path`: file name which will be used to determine if project spec
    matches and should run `classpath-cmd`.

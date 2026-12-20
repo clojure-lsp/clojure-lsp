@@ -4,6 +4,7 @@
    [clojure-lsp.clj-depend :as lsp.depend]
    [clojure-lsp.config :as config]
    [clojure-lsp.db :as db]
+   [clojure-lsp.dep-graph :as dep-graph]
    [clojure-lsp.feature.diagnostics.built-in :as f.diagnostics.built-in]
    [clojure-lsp.feature.diagnostics.custom :as f.diagnostics.custom]
    [clojure-lsp.kondo :as lsp.kondo]
@@ -186,6 +187,54 @@
         (System/gc))
       (swap! db* assoc :full-scan-analysis-startup true))))
 
+(defn ^:private classpath-entry-uri-prefix
+  "Prefix of the uris of the files analyzed from the classpath `entry`, a jar or
+  a directory, matching the canonical filenames returned by clj-kondo."
+  [entry db]
+  (let [canonical-path (.getCanonicalPath (io/file entry))]
+    (if (string/ends-with? canonical-path ".jar")
+      (shared/filename->uri (str canonical-path ":") db)
+      (-> (shared/filename->uri canonical-path db)
+          (string/replace #"/$" "")
+          (str "/")))))
+
+(defn ^:private db-without-stale-classpath-analysis
+  "Removes the analysis and checksums of the external `old-classpath` entries
+  not present on `new-classpath` anymore, e.g. the previous version of a
+  dependency, otherwise they would linger in the analysis.
+
+  Also removes the checksums of the entries still on the classpath that define
+  namespaces of the removed ones, e.g. the current version of that dependency,
+  so they get re-analyzed, rewriting the clj-kondo cache of those namespaces,
+  which may have been last written by a removed entry."
+  [db old-classpath new-classpath]
+  (let [checksums (:analysis-checksums db)
+        removed-entries (->> old-classpath
+                             (remove (set new-classpath))
+                             (filterv #(contains? checksums %)))]
+    (if (empty? removed-entries)
+      db
+      (let [removed-prefixes (mapv #(classpath-entry-uri-prefix % db) removed-entries)
+            stale-uris (filterv (fn [uri] (some #(string/starts-with? uri %) removed-prefixes))
+                                (keys (:analysis db)))
+            stale-namespaces (into #{}
+                                   (comp (mapcat #(get-in db [:analysis % :namespace-definitions]))
+                                         (map :name))
+                                   stale-uris)
+            db (lsp.kondo/db-without-uris db stale-uris)
+            uris-defining-stale-namespaces (into #{} (mapcat #(dep-graph/ns-uris db %)) stale-namespaces)
+            entries-to-reanalyze (when (seq uris-defining-stale-namespaces)
+                                   (filterv (fn [entry]
+                                              (let [prefix (classpath-entry-uri-prefix entry db)]
+                                                (some #(string/starts-with? % prefix) uris-defining-stale-namespaces)))
+                                            (filter #(contains? checksums %) new-classpath)))]
+        (logger/info logger-tag (format "Removing analysis of %s classpath paths not present anymore: %s"
+                                        (count removed-entries) removed-entries))
+        (when (seq entries-to-reanalyze)
+          (logger/info logger-tag (format "Re-analyzing %s classpath paths defining namespaces of removed paths: %s"
+                                          (count entries-to-reanalyze) entries-to-reanalyze)))
+        (update db :analysis-checksums #(apply dissoc % (concat removed-entries entries-to-reanalyze)))))))
+
 (defn ^:private copy-configs-from-classpath! [classpath settings db*]
   (when (and (get settings :copy-kondo-configs? true)
              (not (= :project-namespaces-only (:project-analysis-type @db*)))
@@ -359,15 +408,19 @@
         (do
           (publish-task-progress producer (:discovering-classpath slow-tasks) progress-token)
           (when-let [classpath (classpath/scan-classpath! components)]
-            (swap! db* assoc
-                   :project-hash project-hash
-                   :settings-hash settings-hash
-                   :kondo-config-hash kondo-config-hash
-                   :analysis-checksums (if dependency-scheme-changed? nil (:analysis-checksums @db*))
-                   :analysis (if dependency-scheme-changed? nil (:analysis @db*))
-                   :dependency-scheme dependency-scheme
-                   :classpath classpath
-                   :settings (update settings :source-paths (partial source-paths/process-source-paths settings root-path classpath)))
+            (let [settings-with-source-paths (update settings :source-paths (partial source-paths/process-source-paths settings root-path classpath))]
+              (swap! db* (fn [db]
+                           (-> db
+                               (assoc :project-hash project-hash
+                                      :settings-hash settings-hash
+                                      :kondo-config-hash kondo-config-hash
+                                      :analysis-checksums (if dependency-scheme-changed? nil (:analysis-checksums db))
+                                      :analysis (if dependency-scheme-changed? nil (:analysis db))
+                                      :dependency-scheme dependency-scheme
+                                      :classpath classpath
+                                      :settings settings-with-source-paths)
+                               ;; the previous classpath, from the db cache
+                               (db-without-stale-classpath-analysis (:classpath db) classpath)))))
 
             (publish-task-progress producer (:copying-kondo slow-tasks) progress-token)
             (copy-configs-from-classpath! classpath settings db*)

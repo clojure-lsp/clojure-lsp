@@ -85,6 +85,60 @@
       (is (some? (get-in result [:analysis kept])))
       (is (some? (get-in result [:diagnostics :clj-kondo kept]))))))
 
+(deftest db-without-stale-classpath-analysis-test
+  (fs/with-temp-dir
+    [dir {}]
+    (let [path (fn [& segments]
+                 (let [f (apply io/file (str dir) segments)]
+                   (io/make-parents f)
+                   (spit f "")
+                   (.getCanonicalPath f)))
+          dir-path (fn [& segments]
+                     (let [f (apply io/file (str dir) segments)]
+                       (.mkdirs f)
+                       (.getCanonicalPath f)))
+          clojure-1-13 (path "m2" "clojure" "1.13.0-alpha12" "clojure-1.13.0-alpha12.jar")
+          clojure-1-12 (path "m2" "clojure" "1.12.6" "clojure-1.12.6.jar")
+          spec-alpha (path "m2" "spec.alpha" "0.5.238" "spec.alpha-0.5.238.jar")
+          gitlib-src (dir-path "gitlibs" "libs" "a" "b" "sha" "src")
+          gitlib-src-2 (dir-path "gitlibs" "libs" "a" "b" "sha" "src2")
+          jdk-file (path "jdk" "String.java")
+          uri #(shared/filename->uri % {})
+          core-1-13 (uri (str clojure-1-13 ":clojure/core.clj"))
+          core-1-12 (uri (str clojure-1-12 ":clojure/core.clj"))
+          string-1-12 (uri (str clojure-1-12 ":clojure/string.clj"))
+          spec (uri (str spec-alpha ":clojure/spec/alpha.clj"))
+          gitlib-file (uri (.getCanonicalPath (io/file gitlib-src "a" "b.clj")))
+          gitlib-2-file (uri (.getCanonicalPath (io/file gitlib-src-2 "a" "c.clj")))
+          ns-def (fn [uri ns-name]
+                   {:namespace-definitions [{:bucket :namespace-definitions :name ns-name :uri uri}]})
+          db (-> {:settings {}
+                  :analysis-checksums {clojure-1-13 1 spec-alpha 2 gitlib-src 3 gitlib-src-2 4 clojure-1-12 5 jdk-file 6}}
+                 (lsp.kondo/db-with-analysis {:external? true
+                                              :analysis {core-1-13 (ns-def core-1-13 'clojure.core)
+                                                         core-1-12 (ns-def core-1-12 'clojure.core)
+                                                         string-1-12 (ns-def string-1-12 'clojure.string)
+                                                         spec (ns-def spec 'clojure.spec.alpha)
+                                                         gitlib-file (ns-def gitlib-file 'a.b)
+                                                         gitlib-2-file (ns-def gitlib-2-file 'a.c)}}))
+          ;; e.g. deps.edn classpath followed by bb.edn classpath
+          old-classpath ["src" clojure-1-13 spec-alpha gitlib-src-2 gitlib-src clojure-1-12]]
+      (testing "removes the analysis and checksums of paths not on the classpath anymore"
+        (let [result (#'startup/db-without-stale-classpath-analysis
+                      db old-classpath ["src" clojure-1-13 spec-alpha gitlib-src-2])]
+          (is (= #{core-1-13 spec gitlib-2-file} (set (keys (:analysis result)))))
+          (is (= #{core-1-13} (dep-graph/ns-uris result 'clojure.core)))
+          (is (empty? (dep-graph/ns-uris result 'clojure.string)))
+          (is (empty? (dep-graph/ns-uris result 'a.b)))
+          (is (nil? (get-in result [:documents core-1-12])))
+          (testing "and the checksums of paths defining the same namespaces of removed paths, to re-analyze them"
+            (is (= {spec-alpha 2 gitlib-src-2 4 jdk-file 6} (:analysis-checksums result))))))
+      (testing "keeps the db when no path was removed"
+        (is (= db (#'startup/db-without-stale-classpath-analysis db old-classpath old-classpath)))
+        (is (= db (#'startup/db-without-stale-classpath-analysis db nil old-classpath))))
+      (testing "ignores removed paths that were not analyzed as external paths, e.g. source-paths"
+        (is (= db (#'startup/db-without-stale-classpath-analysis db old-classpath (remove #{"src"} old-classpath))))))))
+
 (deftest analyze-source-paths!-incremental-test
   (let [dir (str (fs/create-temp-dir))
         a-file (io/file dir "a.clj")

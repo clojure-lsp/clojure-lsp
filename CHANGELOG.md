@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Bump clj-kondo to `2026.10.27-20261026.141932-1`.
+- Bump clj-kondo to `2026.12.08-20261214.145230-9`.
 - Fix completion for auto-resolved keywords: `::foo`. #2488
 - Add `backward-sexp-or-up` and `forward-sexp-or-up` Paredit commands.
 - Fix `move-form` removing the source namespace require from files that still use other vars of it through its alias. #1444
@@ -18,6 +18,10 @@
 - Fix `extract-to-def` moving an expression that uses locals to a top-level def that can't resolve them: the code action is no longer offered for it and the command returns an error naming the locals. #2500
 - Fix unsaved changes of open files being replaced by their contents on disk when re-analyzing the references of an edited file, causing false `unresolved-var` diagnostics and missing references. #2501
 - Fix `add-missing-import` command failing with an internal error when called without the optional import name, instead of importing the class under the cursor. #2502
+- Add `--diagnostics-level` and `--fail-level` options to the `diagnostics` command and API, to filter printed diagnostics by severity and choose which severity makes it fail. #2542
+- Fix non-deterministic analysis and lint, like false `unresolved-symbol`/`unresolved-var`, when more than one project file is found, e.g. `deps.edn` and `bb.edn`, using different versions of the same library: classpaths are now merged in `:project-specs` order and only the library version from the first project spec is analyzed. #2580
+- Fix analysis of dependencies no longer on the classpath, like the previous version of a bumped dependency, lingering in the cache and the clj-kondo cache not being updated when switching back to a previously analyzed version. #2580
+- Fix opening a dependency file overwriting the clj-kondo cache of its namespace, affecting the lint of the project files using it. #2580
 - Fix `diagnostics` API/CLI not reporting built-in linters, like `unused-public-var`, and custom linters for the files of source paths whose name ends like a Clojure extension, like `src/clj`. #2372
 
 ## 2026.10.15-11.42.38

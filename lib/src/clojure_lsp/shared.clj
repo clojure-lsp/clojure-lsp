@@ -182,9 +182,15 @@
     (string/replace uri (str scheme slashes) (str scheme "///"))
     uri))
 
+(defn ^:private escape-uri
+  [^URI uri]
+  (-> uri
+      (.toASCIIString)
+      (URI.)))
+
 (defn uri->path ^java.nio.file.Path [uri]
   (-> (conform-uri uri {:upper-case-drive-letter? true})
-      URI. Paths/get))
+      URI. escape-uri Paths/get))
 
 (defn plain-uri? [uri]
   (when uri
@@ -204,12 +210,6 @@
       uri)
     (catch IllegalArgumentException _
       uri)))
-
-(defn ^:private escape-uri
-  [^URI uri]
-  (-> uri
-      (.toASCIIString)
-      (URI.)))
 
 (defn ^:private uri->canonical-path
   "Returns the URI's canonical path as a string using

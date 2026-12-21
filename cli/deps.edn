@@ -19,7 +19,7 @@
                            cognitect/test-runner {:git/url "https://github.com/cognitect-labs/test-runner"
                                                   :sha "3f288f1f16d167723ad87cc35b1dfee3c1681e10"}
                            babashka/babashka.pods {:git/url "https://github.com/babashka/babashka.pods"
-                                                   :sha "ed5e1f3390b9dfca564f66b6e79c739c3cd82d78"}}
+                                                   :sha "632013746c8736fb51b59dded65c5ff41c1eef1c"}}
             :main-opts ["-m" "cognitect.test-runner" "-d" "pod-test"]}
            :build {:extra-paths ["../lib/resources"]
                    :extra-deps {babashka/fs {:mvn/version "0.5.31"}

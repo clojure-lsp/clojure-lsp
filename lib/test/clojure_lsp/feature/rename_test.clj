@@ -318,6 +318,22 @@
                                      {:range (h/->range usage-2-start-pos usage-2-end-pos) :new-text "your-alias/foo"}]}
       result)))
 
+(deftest rename-alias-of-destructured-keywords
+  (h/reset-components!)
+  (h/load-code-and-locs "(ns some.ns)")
+  (let [[alias-start-pos alias-end-pos
+         key-start-pos key-end-pos
+         keys-start-pos keys-end-pos] (h/load-code-and-locs
+                                        (h/code "(ns other.ns (:require [some.ns :as |my-alias|]))"
+                                                "(defn a [{:keys [|::my-alias/foo|]}] foo)"
+                                                "(defn b [{|::my-alias/keys| [foo]}] foo)") (h/file-uri "file:///b.clj"))
+        [alias-start-r alias-start-c] alias-start-pos
+        result (:changes (f.rename/rename-from-position (h/file-uri "file:///b.clj") "your-alias" alias-start-r alias-start-c (h/db)))]
+    (is (= {(h/file-uri "file:///b.clj") [{:range (h/->range alias-start-pos alias-end-pos) :new-text "your-alias"}
+                                          {:range (h/->range key-start-pos key-end-pos) :new-text "::your-alias/foo"}
+                                          {:range (h/->range keys-start-pos keys-end-pos) :new-text "::your-alias/keys"}]}
+           result))))
+
 (deftest rename-destructuring-or
   (h/reset-components!)
   (let [[key-start-pos key-end-pos

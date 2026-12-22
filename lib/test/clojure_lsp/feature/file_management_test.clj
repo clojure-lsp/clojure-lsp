@@ -448,6 +448,44 @@
              (f.file-management/will-rename-files
                [{:old-uri old-uri
                  :new-uri new-uri}]
+               (h/db))))))
+  (testing "when keywords of the namespace are destructured"
+    ;; Names which get their namespace from the `keys` keyword don't have it in
+    ;; their own text, so there is nothing to rename in them
+    (h/reset-components!)
+    (swap! (h/db*) shared/deep-merge {:settings {:source-paths #{(h/file-path "/user/project/src")}}
+                                      :project-root-uri (h/file-uri "file:///user/project")
+                                      :client-capabilities {:workspace {:workspace-edit {:document-changes true}}}})
+
+    (let [old-uri (h/file-uri "file:///user/project/src/my/ns.cljc")
+          new-uri (h/file-uri "file:///user/project/src/my/new/ns.cljc")
+          user-uri (h/file-uri "file:///user/project/src/my/user.cljc")]
+      (h/load-code (h/code "(ns my.ns)"
+                           "(defn a [{::keys [foo :bar ^String baz]}] [foo bar baz])"
+                           "(defn b [#::{:keys [foo]}] foo)") old-uri)
+      (h/load-code (h/code "(ns my.user"
+                           "  (:require [my.ns :as s]))"
+                           "(defn a [{::s/keys [foo]}] foo)"
+                           "(defn b [{:my.ns/keys [foo my.other/bar]}] [foo bar])"
+                           "(defn c [{:keys [::s/foo my.ns/bar :my.ns/baz]}] [foo bar baz])") user-uri)
+      (is (= {:document-changes
+              [{:text-document {:version 0, :uri old-uri},
+                :edits
+                [{:range {:start {:line 0, :character 4}, :end {:line 0, :character 9}},
+                  :new-text "my.new.ns"}]}
+               {:text-document {:version 0, :uri user-uri},
+                :edits
+                [{:range {:start {:line 1, :character 13}, :end {:line 1, :character 18}},
+                  :new-text "my.new.ns"}
+                 {:range {:start {:line 3, :character 10}, :end {:line 3, :character 21}},
+                  :new-text ":my.new.ns/keys"}
+                 {:range {:start {:line 4, :character 25}, :end {:line 4, :character 34}},
+                  :new-text "my.new.ns/bar"}
+                 {:range {:start {:line 4, :character 35}, :end {:line 4, :character 45}},
+                  :new-text ":my.new.ns/baz"}]}]}
+             (f.file-management/will-rename-files
+               [{:old-uri old-uri
+                 :new-uri new-uri}]
                (h/db)))))))
 
 (deftest analyze-reference-uris

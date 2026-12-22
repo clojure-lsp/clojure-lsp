@@ -52,6 +52,17 @@
     (is (= (when h/windows? "C:\\c.clj")
            (when h/windows? (shared/uri->filename "file:///c:/c.clj"))))))
 
+(deftest uri->path
+  (testing "should decode special characters in file URI"
+    (is (= (h/file-path "/path+/encoded characters!")
+           (str (shared/uri->path (h/file-uri "file:///path%2B/encoded%20characters%21"))))))
+  (testing "should handle unicode characters in a file URI"
+    (is (= (h/file-path "/home/foo/hôpital")
+           (str (shared/uri->path (h/file-uri "file:///home/foo/hôpital"))))))
+  (testing "should handle a percent-encoded unicode URI normalized from the client"
+    (is (= (h/file-path "/home/foo/hôpital")
+           (str (shared/uri->path (shared/normalize-uri-from-client (h/file-uri "file:///home/foo/h%C3%B4pital"))))))))
+
 (deftest filename->uri
   (testing "when it is not a jar"
     (h/reset-components!)

@@ -285,6 +285,13 @@
 (defmethod jsonrpc.server/receive-notification "textDocument/didClose" [_ components params]
   (handler/did-close components (normalize-doc-uri params)))
 
+(defmethod jsonrpc.server/receive-request "textDocument/diagnostic" [_ components params]
+  (->> params
+       normalize-doc-uri
+       (handler/document-diagnostic components)
+       (conform-or-log ::clojure-coercer/document-diagnostic-report-or-error)
+       after-changes))
+
 (defmethod jsonrpc.server/receive-request "textDocument/references" [_ components params]
   (->> params
        normalize-doc-uri
@@ -544,7 +551,8 @@
                     :project-tree true
                     :cursor-info true
                     :server-info true
-                    :clojuredocs true}}))
+                    :clojuredocs true
+                    :pull-diagnostics true}}))
 
 ;;;; Lifecycle messages
 

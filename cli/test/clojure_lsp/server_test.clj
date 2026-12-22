@@ -35,3 +35,12 @@
   (testing "vectors and keywords are converted properly"
     (let [params {:initialization-options {:cljfmt {:indents {:something [["block" 1]]}}}}]
       (is (= {:indents {'something [[:block 1]]}} (:cljfmt (server/client-settings params)))))))
+
+(deftest pull-diagnostics-capability
+  (let [capabilities (server/capabilities {:document-formatting? true
+                                           :document-range-formatting? true
+                                           :text-document-sync-kind :full})]
+    (testing "tool clients can detect that textDocument/diagnostic is served"
+      (is (true? (get-in capabilities [:experimental :pull-diagnostics]))))
+    (testing "editors are not told to pull, so they keep relying on published diagnostics"
+      (is (not (contains? capabilities :diagnostic-provider))))))

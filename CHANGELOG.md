@@ -22,6 +22,7 @@
 - Fix non-deterministic analysis and lint, like false `unresolved-symbol`/`unresolved-var`, when more than one project file is found, e.g. `deps.edn` and `bb.edn`, using different versions of the same library: classpaths are now merged in `:project-specs` order and only the library version from the first project spec is analyzed. #2580
 - Fix analysis of dependencies no longer on the classpath, like the previous version of a bumped dependency, lingering in the cache and the clj-kondo cache not being updated when switching back to a previously analyzed version. #2580
 - Fix opening a dependency file overwriting the clj-kondo cache of its namespace, affecting the lint of the project files using it. #2580
+- Fix `workspace/applyEdit` being sent to clients that declare the `workspace.applyEdit` capability as `false`: `workspace/executeCommand` now answers them right away with the edit as its result, instead of waiting 10 seconds for a response. #2563
 
 ## 2026.10.15-11.42.38
 

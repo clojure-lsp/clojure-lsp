@@ -4,6 +4,7 @@
    [clojure-lsp.feature.file-management :as f.file-management]
    [clojure-lsp.handlers :as handlers]
    [clojure-lsp.kondo :as lsp.kondo]
+   [clojure-lsp.producer :as producer]
    [clojure-lsp.test-helper.internal :as h]
    [clojure.core.async :as async]
    [clojure.test :refer [deftest is testing]]
@@ -426,3 +427,44 @@
                  (get (h/file-uri (str project-uri "/src/models/my_model.clj")))
                  first
                  :new-text))))))
+
+(defn- drag-forward-recording-client-requests
+  "Runs a command that both edits a file and moves the cursor. Returns the
+  command result with the edits and documents the client was asked to apply
+  and show."
+  [client-capabilities]
+  (h/reset-components!)
+  (swap! (h/db*) assoc :client-capabilities client-capabilities)
+  (h/load-code-and-locs "(ns a)\n{:a 1 :b 2}")
+  (let [applied-edits* (atom [])
+        shown-documents* (atom [])
+        producer (reify producer/IProducer
+                   (refresh-code-lens [_])
+                   (publish-diagnostic [_ _diagnostic])
+                   (publish-workspace-edit [_ edit] (swap! applied-edits* conj edit))
+                   (create-work-done-progress [_ _progress-token] false)
+                   (publish-progress [_ _percentage _message _progress-token])
+                   (show-document-request [_ document] (swap! shown-documents* conj document))
+                   (show-message-request [_ _message _type _actions])
+                   (show-message [_ _message _type _extra])
+                   (refresh-test-tree [_ _uris]))
+        result (handlers/execute-command (assoc (h/components) :producer producer)
+                                         {:command "drag-forward"
+                                          :arguments [h/default-uri 1 1]})]
+    {:result result
+     :applied-edits @applied-edits*
+     :shown-documents @shown-documents*}))
+
+(deftest execute-command-showing-document-after-edit
+  (testing "a client that applies edits is asked to show the document after the edit"
+    (doseq [workspace-capabilities [{} {:apply-edit true}]]
+      (let [{:keys [result applied-edits shown-documents]}
+            (drag-forward-recording-client-requests {:workspace workspace-capabilities})]
+        (is (some? result))
+        (is (= [result] applied-edits))
+        (is (= [h/default-uri] (map :uri shown-documents))))))
+  (testing "a client that cannot apply edits gets the edit as the result and is not asked to show a document whose edit it never applied"
+    (let [{:keys [result shown-documents]}
+          (drag-forward-recording-client-requests {:workspace {:apply-edit false}})]
+      (is (some? result))
+      (is (= [] shown-documents)))))

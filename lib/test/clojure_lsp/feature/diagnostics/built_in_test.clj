@@ -447,6 +447,63 @@
       (lint! [(h/file-uri "file:///a.clj") (h/file-uri "file:///b.clj")]
              {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}})))
 
+  (testing ":require-macros does not contribute to cycle"
+    (testing "when requiring its own macros in a cljc file"
+      (h/reset-components!)
+      (h/load-code-and-locs (h/code "(ns my.util"
+                                    "  #?(:cljs (:require-macros [my.util])))")
+                            (h/file-uri "file:///my/util.cljc"))
+      (h/assert-submaps
+        []
+        (lint! [(h/file-uri "file:///my/util.cljc")]
+               {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}})))
+    (testing "when requiring its own macros in a cljs file"
+      (h/reset-components!)
+      (h/load-code-and-locs "(ns my.util) (defmacro foo [])" (h/file-uri "file:///my/util.clj"))
+      (h/load-code-and-locs (h/code "(ns my.util"
+                                    "  (:require [other :as o])"
+                                    "  (:require-macros [my.util :as u :refer [foo]]))")
+                            (h/file-uri "file:///my/util.cljs"))
+      (h/assert-submaps
+        []
+        (lint! [(h/file-uri "file:///my/util.cljs")]
+               {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}})))
+    (testing "when requiring the macros of another namespace"
+      (h/reset-components!)
+      (h/load-code-and-locs "(ns a (:require-macros [b]))" (h/file-uri "file:///a.cljs"))
+      (h/load-code-and-locs "(ns b)" (h/file-uri "file:///b.clj"))
+      (h/load-code-and-locs "(ns b (:require [a :as a]))" (h/file-uri "file:///b.cljs"))
+      (h/assert-submaps
+        []
+        (lint! [(h/file-uri "file:///a.cljs") (h/file-uri "file:///b.clj") (h/file-uri "file:///b.cljs")]
+               {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}}))))
+
+  (testing "real cycle still detected when :require-macros is present"
+    (h/reset-components!)
+    (h/load-code-and-locs (h/code "(ns a"
+                                  "  (:require-macros [a])"
+                                  "  (:require [b :as b]))")
+                          (h/file-uri "file:///a.cljs"))
+    (h/load-code-and-locs "(ns b (:require [a :as a]))" (h/file-uri "file:///b.cljs"))
+    (h/assert-submaps
+      [{:message "Cyclic dependency detected: a -> b -> a"}
+       {:message "Cyclic dependency detected: a -> b -> a"}]
+      (lint! [(h/file-uri "file:///a.cljs") (h/file-uri "file:///b.cljs")]
+             {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}})))
+
+  (testing "real cycle still detected when required outside the ns form with :require-macros"
+    (h/reset-components!)
+    (h/load-code-and-locs (h/code "(ns a"
+                                  "  #?(:cljs (:require-macros [a])))"
+                                  "#?(:clj (require '[b]))")
+                          (h/file-uri "file:///a.cljc"))
+    (h/load-code-and-locs "(ns b (:require [a :as a]))" (h/file-uri "file:///b.clj"))
+    (h/assert-submaps
+      [{:message "Cyclic dependency detected: a -> b -> a"}
+       {:message "Cyclic dependency detected: a -> b -> a"}]
+      (lint! [(h/file-uri "file:///a.cljc") (h/file-uri "file:///b.clj")]
+             {:linters {:clojure-lsp/cyclic-dependencies {:level :warning}}})))
+
   (testing "self-dependency cycle"
     (h/reset-components!)
     (h/load-code-and-locs "(ns self (:require [self :as s]))" (h/file-uri "file:///self.clj"))

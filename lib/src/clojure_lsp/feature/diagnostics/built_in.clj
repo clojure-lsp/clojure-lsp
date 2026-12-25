@@ -353,6 +353,38 @@
         graph namespace-usages))
     dep-graph analysis))
 
+(def ^:private libspec-clauses #{"require" "require-macros" "use"})
+
+(defn ^:private require-macros-usage?
+  "Whether the closest libspec clause before `usage`, in the same ns form, is
+   :require-macros."
+  [namespace-definitions clauses usage]
+  (let [position (juxt :name-row :name-col)]
+    (and (some #(shared/inside? usage %) namespace-definitions)
+         (->> clauses
+              (filter #(neg? (compare (position %) (position usage))))
+              (sort-by position)
+              last
+              :name
+              (fast= "require-macros")))))
+
+(defn ^:private remove-require-macros-deps
+  "Remove dep-graph edges from :require-macros. The macros are loaded by Clojure
+   when compiling ClojureScript, so they do not participate in cycle detection."
+  [dep-graph analysis]
+  (reduce-kv
+    (fn [graph _uri {:keys [namespace-definitions namespace-usages keyword-usages]}]
+      (let [clauses (filter #(contains? libspec-clauses (:name %)) keyword-usages)]
+        (if (not-any? #(fast= "require-macros" (:name %)) clauses)
+          graph
+          (reduce
+            (fn [g {:keys [from name] :as usage}]
+              (cond-> g
+                (require-macros-usage? namespace-definitions clauses usage)
+                (decrement-dep-edge from name)))
+            graph namespace-usages))))
+    dep-graph analysis))
+
 (defn ^:private cyclic-dependencies
   "Detects cyclic dependencies and generates diagnostics for each namespace in a cycle."
   [narrowed-db project-db settings]
@@ -361,7 +393,8 @@
       (let [dep-graph (-> (:dep-graph narrowed-db)
                           (remove-comment-form-deps (:analysis project-db))
                           (remove-as-alias-deps
-                            (:analysis project-db) (:documents project-db)))
+                            (:analysis project-db) (:documents project-db))
+                          (remove-require-macros-deps (:analysis project-db)))
             cycles (find-dependency-cycles dep-graph)
             exclude-namespaces (set (get-in settings [:linters :clojure-lsp/cyclic-dependencies :exclude-namespaces] #{}))
             ;; Create diagnostics for each namespace in each cycle

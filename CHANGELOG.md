@@ -23,6 +23,7 @@
 - Fix analysis of dependencies no longer on the classpath, like the previous version of a bumped dependency, lingering in the cache and the clj-kondo cache not being updated when switching back to a previously analyzed version. #2580
 - Fix opening a dependency file overwriting the clj-kondo cache of its namespace, affecting the lint of the project files using it. #2580
 - Fix `initialize` failing with `Bad escape` when the project root path contains non-ASCII characters. #2596
+- Fix namespace and alias renames skipping destructured keywords written with the namespace or alias, like `{:keys [:my.ns/foo ::alias/bar]}`. #1659
 
 ## 2026.10.15-11.42.38
 

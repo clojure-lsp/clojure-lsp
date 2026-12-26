@@ -101,12 +101,24 @@
                      :new-text replacement-name
                      :text-document {:version version :uri uri}})))))))
 
+(defn ^:private rename-keyword-ns
+  "Returns the text of a keyword after renaming its namespace, or nil when the
+  text doesn't have the namespace, like `foo` in `{::keys [foo]}` or
+  `{:my.ns/keys [foo]}`, where it comes from the `keys` keyword."
+  [replacement db {:keys [ns name uri keys-destructuring] :as reference}]
+  (if keys-destructuring
+    (let [local-element (q/find-local-by-destructured-keyword db uri reference)
+          [prefix current-ns] (some-> (:str local-element) ident-split)]
+      (when (= (str ns) current-ns)
+        (str prefix replacement "/" name)))
+    (str ":" replacement "/" name)))
+
 (defn ^:private rename-ns-definition [replacement db reference]
   (let [ref-doc-uri (:uri reference)
         version (get-in db [:documents ref-doc-uri :v] 0)
         bucket (:bucket reference)
         text (if (contains? #{:keyword-definitions :keyword-usages} bucket)
-               (str ":" replacement "/" (:name reference))
+               (rename-keyword-ns replacement db reference)
                replacement)
         range-element (cond-> reference
                         ;; Only the namespace part of a full qualified symbol, like `my.ns/foo`
@@ -114,9 +126,10 @@
                         (assoc :name-end-row (:name-row reference)
                                :name-end-col (+ (:name-col reference)
                                                 (count (str (:to reference))))))]
-    {:range (shared/->range range-element)
-     :new-text text
-     :text-document {:version version :uri ref-doc-uri}}))
+    (when text
+      {:range (shared/->range range-element)
+       :new-text text
+       :text-document {:version version :uri ref-doc-uri}})))
 
 (defn ^:private rename-alias-definition [replacement db reference]
   (let [alias? (= :namespace-alias (:bucket reference))
@@ -207,7 +220,8 @@
     (rename-usages-with-alias element replacement replacement-raw db references)
 
     (identical? :namespace-definitions (:bucket definition))
-    (mapv (partial rename-ns-definition replacement db)
+    (into []
+          (keep (partial rename-ns-definition replacement db))
           (concat references
                   (q/find-full-qualified-var-usages db (:name definition))))
 
@@ -232,9 +246,11 @@
 (defn ^:private rename-status [db element]
   (let [definition (q/find-definition db element)
         raw-references (q/find-references db element true)
-        ;; Don't rename keywords inside a destructuring while renaming unqualified keywords 
+        ;; Don't rename keywords inside a destructuring while renaming unqualified keywords
         references (cond->> raw-references
-                     (and definition (nil? (:ns definition))) (remove :keys-destructuring))
+                     (and (contains? #{:keyword-definitions :keyword-usages} (:bucket definition))
+                          (nil? (:ns definition)))
+                     (remove :keys-destructuring))
         client-capabilities (:client-capabilities db)
         source-paths (settings/get db [:source-paths])
         source-path (some-> (:uri definition)
